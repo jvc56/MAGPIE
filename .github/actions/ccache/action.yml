@@ -1,0 +1,80 @@
+name: ccache
+description: >
+  Has the C compilers that later steps run take unchanged files from a cache.
+
+# ccache gives back an object only when the compiler, its arguments, the source
+# and every header it includes are the same as when it was made.
+# .github/actions/save-ccache, after the build, saves it.
+#
+# It is for the builds with sanitizers, 135 s without it and from 3 s with it, the
+# WASM builds and the GUI's engine. The optimized builds do without: GCC
+# compiles them when it links them, so it saved 24 of their 94 s, for as much room
+# in the repository's caches.
+inputs:
+  name:
+    description: >
+      Names the cache. Jobs that compile the same files alike can share one. No
+      name may be the start of another.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Get the ccache
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.cache/ci-ccache
+        # Never found under this name: the latest of this branch's, else of
+        # main's.
+        key: ccache-${{ inputs.name }}-latest
+        restore-keys: ccache-${{ inputs.name }}-
+
+    # Builds go on without it when the download fails.
+    - name: Install ccache
+      shell: bash
+      env:
+        RESTORED: ${{ steps.cache.outputs.cache-matched-key }}
+        RELEASE: ccache-4.14.4-linux-x86_64-musl-static
+        SHA256: fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b
+      run: |
+        directory=$RUNNER_TEMP/ccache
+        mkdir -p "$directory/compilers"
+        if ! curl -fsSL --retry 3 --max-time 60 -o "$directory/ccache.tar.xz" \
+            "https://github.com/ccache/ccache/releases/download/v4.14.4/$RELEASE.tar.xz" ||
+          ! echo "$SHA256  $directory/ccache.tar.xz" | sha256sum -c --strict -; then
+          echo "::warning::No ccache: building everything"
+          exit 0
+        fi
+        tar -xJf "$directory/ccache.tar.xz" -C "$directory" --strip-components=1
+        # Under a compiler's name it runs the next one of that name on PATH. An
+        # earlier step may have set CC to another name, as clang-21.
+        for compiler in cc gcc clang "$(basename "${CC:-cc}")"; do
+          ln -sf ../ccache "$directory/compilers/$compiler"
+        done
+        # Files are the same only if the compiler that made them is, by its
+        # contents and not its date. Those of a clang-21 would not do: the
+        # compiler is in a library beside it.
+        check=content
+        if [ -n "${CC:-}" ]; then
+          check="string:$("$CC" --version | sed -n 1p)"
+        fi
+        echo "$directory/compilers" >> "$GITHUB_PATH"
+        # setup-emsdk puts Emscripten in a directory with a new name each time,
+        # and its headers' paths are part of what has to be the same.
+        if [ -n "${EMSDK:-}" ]; then
+          mv "$EMSDK" "$HOME/emsdk"
+          ln -s "$HOME/emsdk" "$EMSDK"
+          echo "$HOME/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+        fi
+        {
+          echo "CCACHE=$directory/ccache"
+          echo "CCACHE_DIR=$HOME/.cache/ci-ccache"
+          echo "CCACHE_COMPILERCHECK=$check"
+          echo "CCACHE_START=$(date +%s)"
+          echo "CCACHE_RESTORED=$RESTORED"
+          # emcc runs its clang through this.
+          echo "EM_COMPILER_WRAPPER=$directory/ccache"
+        } >> "$GITHUB_ENV"
+        CCACHE_DIR=$HOME/.cache/ci-ccache "$directory/ccache" --zero-stats

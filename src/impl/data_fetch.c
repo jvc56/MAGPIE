@@ -204,7 +204,7 @@ static void data_fetch_copy(const char *source, const char *destination,
 // or size -- stops it with a message rather than unpacking something other
 // than what the archive holds. The download is pinned by SHA-256, so a new
 // data version is the only way to meet one, and the check that the version
-// unpacks (CI's windows-data job) would fail first.
+// unpacks (CI's test-data job) would fail first.
 //
 // It unpacks over what is already there as tar does: a link where the archive
 // has a file or a directory is replaced, never written through, so the

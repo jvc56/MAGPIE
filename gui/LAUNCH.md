@@ -77,18 +77,18 @@ becomes the real release:
   doesn't run them, and it has no macOS tests of the command line, so a
   failure would otherwise first show in step 3. They last passed on 27
   December, after #1163. To run them again after a later change, run `ci`
-  first, and once its `windows-data` job is done, the four:
+  first, and once its `test-data` job is done, the four:
 
   ```bash
   gh workflow run run-tests.yml --ref gui-plan
-  # once windows-data has passed:
+  # once test-data has passed:
   for workflow in gui windows macos linux; do
     gh workflow run release-$workflow.yml --ref gui-plan
   done
   ```
 
-  `windows-data` saves the test data that Release Windows and Release macOS
-  need. Without it their tests stop at "Failed to restore cache entry", and
+  `test-data` saves the test data that Release Windows
+  needs. Without it its tests stop at "Failed to restore cache entry", and
   rerunning them doesn't help until it has run on the same branch or on
   main.
 - [x] **The README sends people to the latest release**, which skips
@@ -148,7 +148,7 @@ What follows by itself:
   there yet.
 - **`ci` runs on main**, and so do the four release workflows, without
   publishing. If those fail with "Failed to restore cache entry", rerun
-  them once `ci`'s `windows-data` job has passed.
+  them once `ci`'s `test-data` job has passed.
 - Nothing else goes live: the web app and the releases each wait for you.
 
 ## 2. Put the web app live
@@ -259,7 +259,7 @@ If a workflow fails, open its run:
 - If it looks like a fluke (a download timing out, say), rerun it:
   `gh run rerun <run id> --failed`.
 - For "Failed to restore cache entry", run
-  `gh workflow run run-tests.yml --ref main`, wait for its `windows-data`
+  `gh workflow run run-tests.yml --ref main`, wait for its `test-data`
   job, and then rerun.
 - If it failed while uploading, delete the files it did add
   (`gh release delete-asset v0.3.0 <file>`), and then rerun.

@@ -41,18 +41,13 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v4
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-wasm-32-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: emscripten
 
       - name: Build WASM
         run: make clean && make -f Makefile-wasm magpie_wasm
@@ -62,6 +57,11 @@ jobs:
 
       - name: Build WASM tests
         run: make -f Makefile-wasm magpie_wasm_test
+
+      - name: Save the ccache
+        uses: ./.github/actions/save-ccache
+        with:
+          name: emscripten
 
       - name: Run WASM unit tests
         run: |

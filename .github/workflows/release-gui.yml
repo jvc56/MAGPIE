@@ -94,19 +94,8 @@ jobs:
       # download_data.sh also fetches the share links' frozen files (data/xs); the rest
       # is checked against the SHA-256s in the manifest of the data release
       # data-release.txt names (gui/data-manifest.json) as it is staged.
-      # Restored only: the other jobs save this key with converted lexica,
-      # which this one skips.
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
+      # Not from CI's cache, which holds only the lexica its tests read.
       - name: Download data files
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh
 
       - name: Stage the data

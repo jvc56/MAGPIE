@@ -552,13 +552,16 @@ class Runner:
             print(f"::group::{result.test}: {describe(result)}", flush=True)
         else:
             print(f"==== {result.test} FAILED: {describe(result)}", flush=True)
-        with open(output_path, "rb") as output:
-            shutil.copyfileobj(output, sys.stdout.buffer)
+        with open(output_path, "rb") as file:
+            output = file.read()
+        sys.stdout.buffer.write(output)
         print(flush=True)
         if not failed:
             print("::endgroup::", flush=True)
         else:
             print(f"::error::{result.test} failed: {describe(result)}", flush=True)
+            if os.environ.get("GITHUB_ACTIONS") and b"not found for data type" in output:
+                print("CI has only the lexica that scripts/ci_data.sh names", flush=True)
 
     def run(self, tests: Sequence[str]) -> bool:
         """Runs the tests and returns whether all passed."""
