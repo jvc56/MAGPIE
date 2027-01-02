@@ -1008,42 +1008,14 @@ static void test_engine_late_game_wordmap(MagpieEngine *engine) {
                    "{\"id\":113}");
 }
 
-static void test_engine_peg(MagpieEngine *engine) {
-  ErrorStack *errors = error_stack_create();
-  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
-  assert(error_stack_is_empty(errors));
-  error_stack_destroy(errors);
-  // After 21 events one tile is in the bag, and Josh has EMNORST.
-  StringBuilder *sb = string_builder_create();
-  string_builder_add_string(
-      sb, "{\"id\":50,\"type\":\"analyze\",\"kind\":\"peg\","
-          "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":20,"
-          "\"gcg\":");
-  string_builder_add_json_string(sb, gcg);
-  string_builder_add_char(sb, '}');
-  char *gcg_text = gcg;
-  char *analyze = string_builder_dump_and_destroy(sb, NULL);
-  assert_reply_has(engine, analyze, "{\"id\":50,\"started\":true}");
-  free(analyze);
-  bool saw_snapshot = false;
-  char *finished = poll_until_finished(engine, &saw_snapshot);
-  if (!has_substring(finished, "\"kind\":\"peg\",") ||
-      !has_substring(finished, "\"done\":true") ||
-      !has_substring(finished, "\"plays\":[{\"move\":\"") ||
-      !has_substring(finished, "\"winPct\":") ||
-      // As a finished sim's plays, each play's plain static gap.
-      !has_substring(finished, "\"plainStaticGap\":") ||
-      !has_substring(finished, "\"valid\":true")) {
-    log_fatal("unexpected peg result: %s", finished);
-  }
-  // The draw outcomes of the best play the solve got to. Under the time
-  // limit on a busy or sanitized build, the plays ranked by a deeper pass
-  // that it didn't finish can have none.
+// Whether the engine has draw outcomes for one of the plays in an event of a
+// pre-endgame solve, as the GUI asks for them.
+static bool any_play_has_peg_outcomes(MagpieEngine *engine,
+                                      const char *events) {
   const char *move_key = "\"move\":\"";
   bool found_outcomes = false;
-  for (const char *move_start = strstr(finished, "\"plays\":[");
-       move_start && !found_outcomes;
-       move_start = strstr(move_start, move_key)) {
+  const char *move_start = strstr(events, "\"plays\":[");
+  while (move_start && !found_outcomes) {
     move_start = strstr(move_start, move_key);
     if (!move_start) {
       break;
@@ -1061,7 +1033,74 @@ static void test_engine_peg(MagpieEngine *engine) {
     free(reply);
     string_builder_destroy(query);
   }
-  if (!found_outcomes) {
+  return found_outcomes;
+}
+
+// Whether the solve that an event is a snapshot of would still have draw
+// outcomes if it stopped now: a stage stopped with fewer than two plays solved
+// counts for nothing.
+static bool peg_has_outcomes_to_keep(MagpieEngine *engine, const char *events) {
+  if (!has_substring(events, "\"event\":\"snapshot\"")) {
+    return false;
+  }
+  const double stage = json_number_after(events, "\"stage\":");
+  const double completed = json_number_after(events, "\"completed\":");
+  return (stage >= 2 || (stage >= 1 && completed >= 2)) &&
+         any_play_has_peg_outcomes(engine, events);
+}
+
+// Stops the running pre-endgame solve as soon as it has draw outcomes, and
+// returns its finished event. That takes a fraction of a second, or most of a
+// minute with sanitizers on a busy machine, so the solve should have no short
+// time limit.
+static char *poll_until_peg_has_outcomes(MagpieEngine *engine) {
+  bool stopping = false;
+  for (int poll_idx = 0; poll_idx < ENGINE_TEST_POLL_LIMIT; poll_idx++) {
+    char *events = magpie_engine_poll(engine);
+    if (has_substring(events, "\"event\":\"finished\"")) {
+      return events;
+    }
+    if (!stopping && peg_has_outcomes_to_keep(engine, events)) {
+      assert_reply_has(engine, "{\"id\":54,\"type\":\"stop\"}",
+                       "\"stopping\":true");
+      stopping = true;
+    }
+    free(events);
+    ctime_nap(0.05);
+  }
+  log_fatal("the pre-endgame solve did not finish");
+  return NULL;
+}
+
+static void test_engine_peg(MagpieEngine *engine) {
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  // After 21 events one tile is in the bag, and Josh has EMNORST.
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":50,\"type\":\"analyze\",\"kind\":\"peg\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":600,"
+          "\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  char *gcg_text = gcg;
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":50,\"started\":true}");
+  free(analyze);
+  char *finished = poll_until_peg_has_outcomes(engine);
+  if (!has_substring(finished, "\"kind\":\"peg\",") ||
+      !has_substring(finished, "\"done\":true") ||
+      !has_substring(finished, "\"plays\":[{\"move\":\"") ||
+      !has_substring(finished, "\"winPct\":") ||
+      // As a finished sim's plays, each play's plain static gap.
+      !has_substring(finished, "\"plainStaticGap\":") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected peg result: %s", finished);
+  }
+  // They are still there once the solve has finished.
+  if (!any_play_has_peg_outcomes(engine, finished)) {
     log_fatal("no play has draw outcomes: %s", finished);
   }
   assert_reply_has(engine,
@@ -1080,6 +1119,7 @@ static void test_engine_peg(MagpieEngine *engine) {
   analyze = string_builder_dump_and_destroy(sb, NULL);
   assert_reply_has(engine, analyze, "{\"id\":53,\"started\":true}");
   free(analyze);
+  bool saw_snapshot = false;
   finished = poll_until_finished(engine, &saw_snapshot);
   if (!has_substring(finished, "\"kind\":\"peg\",") ||
       !has_substring(finished, "\"valid\":true")) {
@@ -1492,7 +1532,10 @@ static void test_engine_unknown_tiles(MagpieEngine *engine) {
 // The play chooser's play for the player on turn, and its verdict on a
 // play announced: none for a valid play, which it never challenges.
 static void test_engine_choose_and_challenge(MagpieEngine *engine) {
-  char *choose = first_turn_request(64, "choose", "AEIRSTW", "\"seconds\":1");
+  // A sim that doesn't get to every play in time leaves the choice to the
+  // static evaluation, as happened in 1 second on a busy machine with
+  // sanitizers.
+  char *choose = first_turn_request(64, "choose", "AEIRSTW", "\"seconds\":4");
   char *finished = run_to_finished(engine, choose, 64);
   free(choose);
   if (!has_substring(finished, "\"kind\":\"choose\",") ||
