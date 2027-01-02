@@ -1122,10 +1122,11 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
         string_builder_destroy(ucgi);
       }
       if (plain_moves) {
-        json_write_double_field(
-            sb, "plainStaticGap",
-            plain_static_gap(plain_moves, simmed_play_get_move(play), opening),
-            &play_first);
+        json_write_double_field(sb, "plainStaticGap",
+                                plain_static_gap(game, plain_moves,
+                                                 simmed_play_get_move(play),
+                                                 opening),
+                                &play_first);
       }
       write_sim_play_plies(sb, play, num_plies, &play_first);
       json_write_object_end(sb);
@@ -1160,7 +1161,7 @@ static void write_endgame_line(StringBuilder *sb, const PVLine *line,
     Move root;
     small_move_to_move(&root, &line->moves[0], game_get_board(start));
     json_write_double_field(sb, "plainStaticGap",
-                            plain_static_gap(plain_moves, &root, false),
+                            plain_static_gap(start, plain_moves, &root, false),
                             &first);
   }
   json_write_array_start(sb, "moves", &first);
@@ -1340,17 +1341,18 @@ static const Rack *rack_on_turn(const Config *config) {
 // `outcomes` (null without them). With plain_moves (plain_static_generate's),
 // it gives "plainStaticGap", as a sim's play does.
 static void write_peg_row(StringBuilder *sb, const PegRankedCand *row,
-                          int depth, const Board *board, const Rack *rack,
+                          int depth, const Game *game, const Rack *rack,
                           const LetterDistribution *ld,
                           const PegCandOutcomes *outcomes, int outcome_count,
                           const MoveList *plain_moves) {
   bool first = true;
   json_write_object_start(sb);
-  write_move_fields(sb, &row->move, board, rack, ld, NULL, &first);
+  write_move_fields(sb, &row->move, game_get_board(game), rack, ld, NULL,
+                    &first);
   if (plain_moves) {
-    json_write_double_field(sb, "plainStaticGap",
-                            plain_static_gap(plain_moves, &row->move, false),
-                            &first);
+    json_write_double_field(
+        sb, "plainStaticGap",
+        plain_static_gap(game, plain_moves, &row->move, false), &first);
   }
   json_write_raw_key(sb, "winPct", &first);
   if (row->weight_sum > 0 && isfinite(row->win_pct) && row->win_pct >= 0) {
@@ -1398,9 +1400,9 @@ static void write_peg_rows(StringBuilder *sb, const PegRankedCand *rows,
       string_builder_add_char(sb, ',');
     }
     *first_row = false;
-    write_peg_row(sb, &rows[row_idx], depth,
-                  game_get_board(config_get_game(config)), rack_on_turn(config),
-                  config_get_ld(config), outcomes, outcome_count, plain_moves);
+    write_peg_row(sb, &rows[row_idx], depth, config_get_game(config),
+                  rack_on_turn(config), config_get_ld(config), outcomes,
+                  outcome_count, plain_moves);
   }
 }
 

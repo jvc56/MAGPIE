@@ -1,17 +1,37 @@
 #include "analyze_test.h"
 
 #include "../src/compat/cfile.h"
+#include "../src/def/game_history_defs.h"
+#include "../src/ent/equity.h"
+#include "../src/ent/game.h"
+#include "../src/ent/move.h"
+#include "../src/ent/validated_move.h"
 #include "../src/impl/analyze.h"
 #include "../src/impl/config.h"
+#include "../src/impl/plain_static.h"
 #include "../src/util/io_util.h"
 #include "../src/util/json.h"
 #include "../src/util/string_util.h"
 #include "test_platform.h"
 #include "test_util.h"
 #include <assert.h>
+#include <float.h>
+#include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+enum {
+  // More than the moves of any position here.
+  PLAIN_STATIC_TEST_MOVES = 30000,
+};
+
+// A board with every tile but seven on it, for racks that leave the bag empty.
+#define EMPTY_BAG_BOARD                                                        \
+  "GATELEGs1POGOED/R4MOOLI3X1/AA10U2/YU4BREDRIN2/1TITULE3E1IN1/1E4N3c1BOK/"    \
+  "1C2O4CHARD1/QI1FLAWN2E1OE1/IS2E1HIN1A1W2/1MOTIVATE1T1S2/1S2N5S4/"           \
+  "3PERJURY5/15/15/15"
 
 static const char *SINGLE_GCG_PATH = "testdata/gcgs/success.gcg";
 static const char *SINGLE_REPORT_PATH = "testdata/gcgs/success_report.txt";
@@ -622,6 +642,163 @@ static void test_analyze_lamc_actual_play_ranked_last(void) {
   config_destroy(config);
 }
 
+// Tim leads 4-0, the last five turns scored nothing, and the sixth ends the
+// game. Ending it with AGHOTTU wins most of the time, and playing on about
+// half.
+#define SIXTH_ZERO_GAME                                                        \
+  ">Tim: AAEINRS 8G AA +4 4\n"                                                 \
+  ">Josh: EEIILNR - +0 0\n"                                                    \
+  ">Tim: AGHOTTU - +0 4\n"                                                     \
+  ">Josh: EEIILNR - +0 0\n"                                                    \
+  ">Tim: AGHOTTU - +0 4\n"                                                     \
+  ">Josh: EEIILNR - +0 0\n"
+
+// Sims Tim's turns of a game, and checks that the report counts the marks
+// given.
+static void assert_sim_marks(const char *game, const char *expected_marks) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -plies 2 -it 400 -numplays 5 -minplayiterations 50 "
+      "-threads 1 -sinfer false -seed 1 -lamc false -rlamc false -hr true "
+      "-mistakes true");
+  load_game_history_with_gcg_string(config, MINIMAL_GCG_HEADER, game);
+  (void)remove(PLAYER_NAMES_REPORT_PATH);
+  assert_config_exec_status(config, "analyze Tim", ERROR_STATUS_SUCCESS);
+  char *report = get_string_from_file_or_die(PLAYER_NAMES_REPORT_PATH);
+  if (!has_substring(report, expected_marks)) {
+    log_fatal("expected '%s' in the report:\n%s", expected_marks, report);
+  }
+  free(report);
+  remove_or_die(PLAYER_NAMES_REPORT_PATH);
+  config_destroy(config);
+}
+
+// A right pass is brilliant when a play scored well, and a phony, analyzed as
+// the pass it becomes, never is, however good the pass.
+static void test_analyze_right_pass_is_brilliant(void) {
+  assert_sim_marks(SIXTH_ZERO_GAME ">Tim: AGHOTTU - +0 4\n",
+                   "1 brilliant (!!), 0 great (!)");
+  assert_sim_marks(SIXTH_ZERO_GAME ">Tim: AGHOTTU 9F TAUGH +26 30\n"
+                                   ">Tim: AGHOTTU -- -26 4\n",
+                   "0 brilliant (!!), 0 great (!)");
+}
+
+// A position, and its moves by plain static equity.
+typedef struct PlainStaticPosition {
+  Game *plain_game;
+  MoveList *moves;
+} PlainStaticPosition;
+
+static PlainStaticPosition
+plain_static_position_create(Config *config, const char *cgp, int capacity) {
+  load_and_exec_config_or_die(config, cgp);
+  const Game *game = config_get_game(config);
+  PlainStaticPosition position = {.plain_game = game_duplicate(game),
+                                  .moves = move_list_create(capacity)};
+  plain_static_generate(game, position.plain_game, position.moves);
+  return position;
+}
+
+static void plain_static_position_destroy(PlainStaticPosition *position) {
+  move_list_destroy(position->moves);
+  game_destroy(position->plain_game);
+}
+
+// The gap of a move written as the addmoves command takes it, whether or not
+// its words are good.
+static double plain_static_position_gap(const PlainStaticPosition *position,
+                                        const char *move_text) {
+  const Game *game = position->plain_game;
+  ErrorStack *error_stack = error_stack_create();
+  ValidatedMoves *vms =
+      validated_moves_create(game, game_get_player_on_turn_index(game),
+                             move_text, /*allow_phonies=*/true,
+                             /*allow_playthrough=*/true, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const double gap =
+      plain_static_gap(game, position->moves, validated_moves_get_move(vms, 0),
+                       /*opening=*/false);
+  validated_moves_destroy(vms);
+  error_stack_destroy(error_stack);
+  return gap;
+}
+
+// The best plain static equity of a position's moves but a pass.
+static double plain_static_position_best(const PlainStaticPosition *position) {
+  double best = -DBL_MAX;
+  const int num_moves = move_list_get_count(position->moves);
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    const Move *move = move_list_get_move(position->moves, move_idx);
+    if (move_get_type(move) != GAME_EVENT_PASS) {
+      best = fmax(best, equity_to_double(move_get_equity(move)));
+    }
+  }
+  return best;
+}
+
+// Every move is as far behind the best when the list has only the best, so that
+// its equity is worked out, as when it is listed. A pass has pass_equity.
+static void assert_plain_static_gaps(Config *config, const char *cgp,
+                                     double pass_equity) {
+  PlainStaticPosition every_move =
+      plain_static_position_create(config, cgp, PLAIN_STATIC_TEST_MOVES);
+  PlainStaticPosition best_move = plain_static_position_create(config, cgp, 1);
+  const int num_moves = move_list_get_count(every_move.moves);
+  assert(num_moves > 1 && num_moves < PLAIN_STATIC_TEST_MOVES);
+  const double best = plain_static_position_best(&every_move);
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    const Move *move = move_list_get_move(every_move.moves, move_idx);
+    const double equity = move_get_type(move) == GAME_EVENT_PASS
+                              ? pass_equity
+                              : equity_to_double(move_get_equity(move));
+    assert(within_epsilon(
+        plain_static_gap(every_move.plain_game, every_move.moves, move, false),
+        best - equity));
+    assert(within_epsilon(
+        plain_static_gap(best_move.plain_game, best_move.moves, move, false),
+        best - equity));
+  }
+  plain_static_position_destroy(&best_move);
+  plain_static_position_destroy(&every_move);
+}
+
+static void test_plain_static_gap(void) {
+  Config *config =
+      config_create_or_die("set -lex CSW21 -s1 equity -s2 equity -pat none");
+  const char *opening =
+      "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINRST/ 0/0 0";
+  // With tiles in the bag, a pass keeps a full rack, which has no leave value.
+  assert_plain_static_gaps(config, opening, 0.0);
+  assert_plain_static_gaps(
+      config,
+      "cgp 15/15/15/15/15/15/15/7QUIRT3/15/15/15/15/15/15/15 AEILNS?/ 30/0 0",
+      0.0);
+  // With the bag empty, one costs twice the rack, here F and V, and 10.
+  assert_plain_static_gaps(config, "cgp " EMPTY_BAG_BOARD " FV/AADIZ 442/388 0",
+                           -26.0);
+
+  // A phony is as far behind as its score and leave put it, and never ahead. An
+  // exchange counts whatever the order of its tiles.
+  PlainStaticPosition position =
+      plain_static_position_create(config, opening, PLAIN_STATIC_TEST_MOVES);
+  assert(plain_static_position_gap(&position, "8D TSRNIEA") < 5.0);
+  const double phony_gap = plain_static_position_gap(&position, "8D TSRNIE");
+  assert(phony_gap > 40.0 && phony_gap < 70.0);
+  assert(within_epsilon(plain_static_position_gap(&position, "ex TRA"),
+                        plain_static_position_gap(&position, "ex ART")));
+  plain_static_position_destroy(&position);
+
+  // A forced pass is behind nothing, and nor is a phony there.
+  position = plain_static_position_create(
+      config, "cgp " EMPTY_BAG_BOARD " V/AADFIZ 442/388 0",
+      PLAIN_STATIC_TEST_MOVES);
+  assert(move_list_get_count(position.moves) == 1);
+  assert(within_epsilon(plain_static_position_gap(&position, "pass"), 0.0));
+  assert(within_epsilon(plain_static_position_gap(&position, "12D .......V"),
+                        0.0));
+  plain_static_position_destroy(&position);
+  config_destroy(config);
+}
+
 void test_analyze(void) {
   test_analyze_single_file();
   test_analyze_zero_args();
@@ -646,6 +823,8 @@ void test_analyze(void) {
   test_analyze_static_pass_loses_no_equity();
   test_analyze_mistakes_flag_human_readable();
   test_analyze_lamc_actual_play_ranked_last();
+  test_plain_static_gap();
+  test_analyze_right_pass_is_brilliant();
 }
 
 // Slow test: plies=2 simulation on a real GCG. Invoked only when explicitly

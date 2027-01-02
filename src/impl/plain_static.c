@@ -1,11 +1,18 @@
 #include "plain_static.h"
 
 #include "../def/equity_defs.h"
+#include "../def/game_history_defs.h"
+#include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
+#include "../ent/bag.h"
+#include "../ent/board.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
+#include "../ent/rack.h"
+#include "../ent/static_eval.h"
+#include "gameplay.h"
 #include "move_gen.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -33,25 +40,50 @@ void plain_static_generate(const Game *game, Game *plain_game,
   generate_moves(&gen_args);
 }
 
-double plain_static_gap(const MoveList *move_list, const Move *move,
-                        bool opening) {
-  const int move_count = move_list_get_count(move_list);
-  if (move_count == 0) {
-    return 0.0;
+// The plain static equity of a move by the player on turn, as generation gives
+// it. A pass, which generation gives a sentinel, scores nothing and keeps the
+// whole rack.
+static Equity plain_static_get_equity(const Game *game, const Move *move) {
+  const int player_index = game_get_player_on_turn_index(game);
+  const Board *board = game_get_board(game);
+  Rack leave;
+  get_leave_for_move(move, game, &leave);
+  if (move_get_type(move) == GAME_EVENT_EXCHANGE) {
+    // get_leave_for_move keeps a blank thrown in, whose letter also marks a
+    // tile played through.
+    for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+      if (move_get_tile(move, tile_idx) == BLANK_MACHINE_LETTER) {
+        rack_take_letter(&leave, BLANK_MACHINE_LETTER);
+      }
+    }
   }
-  // From the first play's equity, as the loop looks at every play.
-  Equity best_equity = move_get_equity(move_list_get_move(move_list, 0));
-  Equity lowest_equity = best_equity;
-  Equity move_equity = best_equity;
+  return static_eval_get_move_equity(
+      game_get_ld(game), player_get_klv(game_get_player(game, player_index)),
+      move, &leave, player_get_rack(game_get_player(game, 1 - player_index)),
+      board_get_opening_move_word_penalties(board),
+      board_get_opening_move_letter_penalties(board),
+      /*pat_active_classes=*/0, /*pat_eval_ctx=*/NULL,
+      board_get_tiles_played(board), bag_get_letters(game_get_bag(game)),
+      /*peg_adjustment=*/0);
+}
+
+double plain_static_gap(const Game *game, const MoveList *move_list,
+                        const Move *move, bool opening) {
+  const int move_count = move_list_get_count(move_list);
+  // Below any move's equity, so that a move is ahead of a list with only a
+  // pass.
+  Equity best_equity = EQUITY_MIN_VALUE;
+  Equity move_equity = EQUITY_MIN_VALUE;
   bool move_found = false;
   for (int move_idx = 0; move_idx < move_count; move_idx++) {
     const Move *listed = move_list_get_move(move_list, move_idx);
+    if (move_get_type(listed) == GAME_EVENT_PASS) {
+      // Its equity is a sentinel, EQUITY_PASS_VALUE.
+      continue;
+    }
     const Equity equity = move_get_equity(listed);
     if (equity > best_equity) {
       best_equity = equity;
-    }
-    if (equity < lowest_equity) {
-      lowest_equity = equity;
     }
     if (!move_found &&
         (compare_moves_without_equity(listed, move, true) == -1 ||
@@ -61,7 +93,8 @@ double plain_static_gap(const MoveList *move_list, const Move *move,
     }
   }
   if (!move_found) {
-    move_equity = lowest_equity;
+    move_equity = plain_static_get_equity(game, move);
   }
-  return equity_to_double(best_equity - move_equity);
+  return move_equity < best_equity ? equity_to_double(best_equity - move_equity)
+                                   : 0.0;
 }

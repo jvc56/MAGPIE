@@ -1617,7 +1617,7 @@ static double analyze_plain_static_gap(AnalyzeCtx *ctx, const Move *actual,
   plain_static_generate(ctx->game, ctx->plain_game, ctx->plain_move_list);
   const bool opening = vertical_opening_is_transposable &&
                        board_get_tiles_played(game_get_board(ctx->game)) == 0;
-  return plain_static_gap(ctx->plain_move_list, actual, opening);
+  return plain_static_gap(ctx->game, ctx->plain_move_list, actual, opening);
 }
 
 // The highest mean equity among the plays a sim kept.
@@ -1871,7 +1871,9 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   turn_result->was_endgame = false;
   turn_result->used_inference = use_inference_for_this_turn;
   turn_result->play_mark = PLAY_MARK_NONE;
-  if (compute_mistake_size(turn_result) == MISTAKE_NONE &&
+  // A phony, analyzed as the pass it is once challenged off, earns no mark.
+  if (!validated_moves_is_phony(vms, 0) &&
+      compute_mistake_size(turn_result) == MISTAKE_NONE &&
       analyze_sim_play_markable(turn_result, ctx->sim_results)) {
     turn_result->play_mark =
         analyze_play_mark(ctx, &gmr.actual_move_or_pass_if_phony,
