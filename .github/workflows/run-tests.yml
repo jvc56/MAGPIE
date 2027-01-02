@@ -493,8 +493,8 @@ jobs:
 
   # The jobs above and below build with Clang. Many who build MAGPIE on Linux
   # have GCC, so this checks that GCC builds it too, and runs the tests most
-  # likely to come out differently with another compiler. The whole suite takes
-  # 16 minutes and runs in the job above.
+  # likely to come out differently with another compiler. The job above runs the
+  # whole suite.
   unit-tests-gcc:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
@@ -540,8 +540,8 @@ jobs:
             beliefrecord
             # Bit tricks: racks as 128-bit integers, cross sets, and the word
             # graph, wordmap, PAT and census code that counts and scans bits.
-            bitrack rack bag cs board kwg kwgmaker wmp wmpmaker wmg shadow
-            movegen zobrist pat patwmp patfeatures patutility pateval
+            bitrack rack bag cs board kwg kwgmaker wmp wmpmaker bigwmp wmg
+            shadow movegen zobrist pat patwmp patfeatures patutility pateval
             censusrollout
             # Atomics and threads: the shared transposition table, the thread
             # pools, and searches whose threads share their results.
