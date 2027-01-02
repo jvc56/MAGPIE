@@ -41,4 +41,36 @@ static inline bool fread_le_uint32s(uint32_t *values, size_t count,
   return true;
 }
 
+// The same for uint64 arrays.
+static inline bool fwrite_le_uint64s(const uint64_t *values, size_t count,
+                                     FILE *stream) {
+  if (count == 0) {
+    return true;
+  }
+#if IS_LITTLE_ENDIAN
+  return fwrite(values, sizeof(uint64_t), count, stream) == count;
+#else
+  for (size_t index = 0; index < count; index++) {
+    const uint64_t little_endian_value = htole64(values[index]);
+    if (fwrite(&little_endian_value, sizeof(uint64_t), 1, stream) != 1) {
+      return false;
+    }
+  }
+  return true;
+#endif
+}
+
+static inline bool fread_le_uint64s(uint64_t *values, size_t count,
+                                    FILE *stream) {
+  if (count != 0 && fread(values, sizeof(uint64_t), count, stream) != count) {
+    return false;
+  }
+#if !IS_LITTLE_ENDIAN
+  for (size_t index = 0; index < count; index++) {
+    values[index] = le64toh(values[index]);
+  }
+#endif
+  return true;
+}
+
 #endif

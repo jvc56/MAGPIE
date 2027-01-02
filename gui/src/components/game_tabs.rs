@@ -489,7 +489,7 @@ pub fn TabStrip() -> Element {
                             state.close_tab(id, false);
                         },
                         span { {trc!("verb", "Close")} }
-                        span { class: "menu-keys", {crate::shortcuts::keys_in_text("Ctrl+W")} }
+                        span { class: "menu-keys", {state.settings.read().shortcut_key("closeTab").as_deref().map(crate::shortcuts::display_key).unwrap_or_default()} }
                     }
                     button {
                         role: "menuitem",
@@ -557,6 +557,14 @@ fn TabButton(
     if tab.summary {
         class.push_str(" summary");
     }
+    let close_title = match state.settings.read().shortcut_key("closeTab") {
+        // i18n: {key} is the shortcut's key, as "Ctrl+W".
+        Some(key) => tr!(
+            "Close this tab ({key})",
+            key = crate::shortcuts::display_key(&key)
+        ),
+        None => tr!("Close this tab").into(),
+    };
     // A run's game moves with its run, by its Σ tab.
     let draggable = tab.summary || tab.group.is_none();
     rsx! {
@@ -613,7 +621,7 @@ fn TabButton(
                 button {
                     class: "tab-close",
                     r#type: "button",
-                    title: crate::shortcuts::keys_in_text(tr!("Close this tab (Ctrl+W)")),
+                    title: "{close_title}",
                     "aria-label": tr!("Close {tab}", tab = tab.label),
                     onclick: move |event| {
                         event.stop_propagation();

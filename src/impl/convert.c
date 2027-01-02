@@ -196,6 +196,21 @@ static void convert_rack_equity_to_klv(const LetterDistribution *ld,
   rack_list_destroy(rack_list);
 }
 
+// Writes a wordmap just made, unless making it failed.
+static void write_converted_wmp(const WMP *wmp, const char *filename,
+                                ErrorStack *error_stack) {
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  wmp_write_to_file(wmp, filename, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONVERT_OUTPUT_FILE_NOT_WRITABLE,
+        get_formatted_string("could not write wordmap to output file: %s",
+                             filename));
+  }
+}
+
 void convert_from_text_with_dwl(const LetterDistribution *ld,
                                 conversion_type_t conversion_type,
                                 const char *data_paths, const char *input_name,
@@ -288,14 +303,9 @@ void convert_from_text_with_dwl(const LetterDistribution *ld,
     if (!error_stack_is_empty(error_stack)) {
       return;
     }
-    WMP *wmp = make_wmp_from_words(strings, ld, num_threads);
-    wmp_write_to_file(wmp, wmp_output_filename, error_stack);
-    if (!error_stack_is_empty(error_stack)) {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONVERT_OUTPUT_FILE_NOT_WRITABLE,
-          get_formatted_string("could not write wordmap to output file: %s",
-                               wmp_output_filename));
-    }
+    WMP *wmp =
+        make_wmp_from_words_or_error(strings, ld, num_threads, error_stack);
+    write_converted_wmp(wmp, wmp_output_filename, error_stack);
     wmp_destroy(wmp);
     free(wmp_output_filename);
   } else if (conversion_type == CONVERT_TEXT2DAWG_PACKED) {
@@ -395,14 +405,9 @@ void convert_with_names(const LetterDistribution *ld,
       char *wmp_output_filename = data_filepaths_get_writable_filename(
           data_paths, output_name, DATA_FILEPATH_TYPE_WORDMAP, error_stack);
       if (error_stack_is_empty(error_stack)) {
-        WMP *wmp = make_wmp_from_kwg(kwg, ld, num_threads);
-        wmp_write_to_file(wmp, wmp_output_filename, error_stack);
-        if (!error_stack_is_empty(error_stack)) {
-          error_stack_push(
-              error_stack, ERROR_STATUS_CONVERT_OUTPUT_FILE_NOT_WRITABLE,
-              get_formatted_string("could not write wordmap to output file: %s",
-                                   wmp_output_filename));
-        }
+        WMP *wmp =
+            make_wmp_from_kwg_or_error(kwg, ld, num_threads, NULL, error_stack);
+        write_converted_wmp(wmp, wmp_output_filename, error_stack);
         wmp_destroy(wmp);
         free(wmp_output_filename);
       }

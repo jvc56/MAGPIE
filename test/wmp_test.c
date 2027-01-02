@@ -32,6 +32,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Left out of a big build: see big_left_out_tests.c.
+#ifndef MAGPIE_BIG
+
 int64_t get_file_size(const char *filename) {
   ErrorStack *error_stack = error_stack_create();
   FILE *stream = stream_from_filename(filename, error_stack);
@@ -600,3 +603,5 @@ void test_wmp(void) {
   check_all_wmp_result_sizes_fit_in_buffer();
   test_truncated_wmp_is_an_error();
 }
+
+#endif // MAGPIE_BIG

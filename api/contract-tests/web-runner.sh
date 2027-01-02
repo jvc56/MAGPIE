@@ -41,4 +41,20 @@ case "$wasm" in
   *) wasm="$PWD/$wasm" ;;
 esac
 cd "$serve"
+# The runner's web server (tiny_http 0.12) can leave a browser's connection
+# unserved when several open at once: two are queued for one waiting thread,
+# and the second waits until some other connection closes, which took Chrome
+# a minute and Firefox two. So one is opened and closed every second here;
+# the thread that served it then takes the one left waiting. (Browser
+# settings against idle connections cured Firefox, but not Chrome.)
+WASM_BINDGEN_TEST_ADDRESS=${WASM_BINDGEN_TEST_ADDRESS:-127.0.0.1:$(python3 -c '
+import socket
+with socket.create_server(("127.0.0.1", 0)) as server:
+    print(server.getsockname()[1])')}
+export WASM_BINDGEN_TEST_ADDRESS
+while sleep 1; do
+  curl -s -m 1 -o /dev/null "http://$WASM_BINDGEN_TEST_ADDRESS/webdriver.json" || true
+done &
+visitor=$!
+trap 'kill "$visitor" 2>/dev/null || true' EXIT
 wasm-bindgen-test-runner "$wasm" "$@"

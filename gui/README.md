@@ -107,7 +107,7 @@ too. It changes nothing else: not the game, Analyze
 game, the report, the turn's grade or streaming mode's files, and its
 results are kept apart from the real ones and not saved to disk, so
 putting the score back shows the turn's real analysis again. The Moves
-tab's #, Sc and Eq headers and the Sim tab's #, Sc, Eq, W% and BU headers sort
+tab's #, Sc and Eq headers and the Sim tab's #, Sc, SEq, W% and BU headers sort
 its plays by that column (a second click turns the order round; plays with
 no value for it go last), and shift-click and dragging select the plays as
 shown. In a game against MAGPIE the plays' rank and equity are hidden. The Moves tab
@@ -136,7 +136,9 @@ starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
 play selected in Moves, Sim or Endgame), or with none selected, of the last
 play made before the turn shown, and Ctrl+Shift+Y takes 5 off, or under double
 challenge, marks and unmarks the lost turn of the
-challenger of the last play made. Ctrl+Z takes back the last change
+challenger of the last play made. Under a bonus rule, the +5 button beside
+the rack (the bonus's points) adds the bonus to the play selected, as Ctrl+Y
+does, but with none selected it is greyed out. Ctrl+Z takes back the last change
 (undo.rs): the last tile put on the board, else a move committed, a challenge
 bonus, a note, a rack typed, a score edited, or a game opened or started in
 place of another; up to 50 of them for each tab, but not in a game against
@@ -305,7 +307,10 @@ turn). Game ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
 (Ctrl+Shift+O) open one, as do Ctrl+click on Load and the + at the strip's
 end, and as New game… does when the game shown has moves not saved, which
 stays in its tab; Ctrl+W closes the tab shown (asking first when its game has changes not
-saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Two tabs of the same players
+saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them (a browser keeps some of these keys
+for itself, so on the web New game is Alt+N, in a new tab Alt+Shift+N, closing a tab Alt+W,
+the tab before and the next Alt+J and Alt+K, committing the top play Alt+T and reopening a
+Summary Alt+Shift+T; the app installed from the browser takes the others too). Two tabs of the same players
 are told apart by their files' names, or failing that by a number. Tabs shrink as
 there are more of them, then the strip's ⌄ lists the tabs with no room. Going to
 another tab pauses a running sim, which Continue carries on on return; any
@@ -423,9 +428,10 @@ takes its place, and Sim's shortcuts solve the endgame. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
 inference for the Infer tab, which shows it rather than inferring again,
 and a sim run again at the same turn, with other plies, plays or limits,
-draws from that inference without inferring (its time limit all the sim's);
-other inference settings, an edited rack or score, or an Infer in between
-infer again.
+draws from that inference without inferring (its time limit all the sim's),
+also a sim stopped and started again, one after an Infer of the same turn, or
+one back at a turn whose sim inferred before (the last 8 inferences are kept);
+other inference settings, or an edited rack or score, infer again.
 Clicking a tab's title leaves the keyboard on the titles: ← and → show
 the tab beside it and ↓ goes to the first play in its list (the tabs'
 shortcuts go straight to the plays). One analysis runs at a time: a tab
@@ -477,8 +483,9 @@ whose plies, line or draws are open closes them and unselects it at once,
 whichever play was selected before. A bar above the status
 then says how many are selected ("2 selected") and offers what can be done with them, as a right-click does: with one
 play selected, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
-those plays) and Clear, and in Moves Remove (or Delete); only the move
-list removes plays, and only it gives a play a challenge bonus: under a
+those plays) and Clear, and in Moves and Sim Remove (or Delete; a play
+removed from a running sim stays out of its results); only the move
+list gives a play a challenge bonus: under a
 bonus rule, the play selected has a faint +5 beside it, as in the history,
 which a click adds; and with one play selected, right-clicking it opens a menu headed
 by Challenge bonus, − +5 +; it stays open while it changes, and it sets
@@ -495,13 +502,16 @@ spread, the spread passed through a sigmoid (Settings ▸ Simulation ▸
 Blended utility: win % weight, spread weight and spread scale; 1, 0.5 and
 100 points at first, as the command line's -uwin, -uspread and
 -uspreadscale; a spread weight of 0 ranks by win % alone). Settings ▸
-Simulation ▸ Order the plays by orders them by win % or equity instead,
+Simulation ▸ Order the plays by orders them by win % or sim equity instead,
 and BU in Settings ▸ Simulation ▸ Columns shown (off at first) adds
 it as a column, a percentage. Columns shown has every
 column of the Sim list but the play's: It, and each ply's score (PnS)
-and bingo chance (PnB), which it hides apart, among them; Val, PAT and Raw
-are hidden at first. The Moves list has a Columns shown of its own, in
-Settings ▸ Move generation, with them all shown. A heading
+and bingo chance (PnB), which it hides apart, among them; Val, PAT, Raw and
+Eq are hidden at first. Eq is the same in both lists: the equity before any
+sim, raw equity (Raw: the score and the leave's own value) with PAT and pool
+shift, and pointing at one shows how it adds up. SEq, in the Sim list, is the
+sim's own, empty until the play has results. The Moves list has a Columns shown
+of its own, in Settings ▸ Move generation, with all but Raw shown. A heading
 dragged (assets/column-drag.js) or its right-click menu moves a column of
 the Moves and Sim lists, which share one order, or hides it; Columns shown
 shows it again (src/play_columns.rs). A sim's figures show their ± margins
@@ -528,7 +538,7 @@ Plies' statistics shows every ply under the play clicked instead, on a darker ba
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of
-the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Val, PAT, Eq,
+the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Val, PAT, Eq, SEq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count
@@ -584,7 +594,8 @@ score and running on their turn, and MAGPIE budgets each move's time
 from its own; a player over their time loses 10 points for each minute,
 or part of one, over (or for each second), as a time penalty at the
 game's end, shown on their last turn in the history as a chip (−30 time)
-counted in its score; and 10 minutes over loses the game there (with 0,
+counted in its score (Game ▸ Overtime penalties…, or a right-click on a turn
+in the history, sets the points for any other finished game); and 10 minutes over loses the game there (with 0,
 a clock that reaches 0:00 loses). New game sets these, as Settings does.
 A game lost on time ends with a row across the history (Ann lost on
 time, −10:00 on the clock), and its score cards say Winner and Lost on
@@ -648,7 +659,8 @@ typed. At the end of a game not over, that move is yet to be made: the note
 waits for it, kept with the tab, and is recorded as it is committed. Once
 the game is over the note is the last move's. In a note (and in the notes
 of a game against MAGPIE), `$3` and Tab write the play numbered 3 in the list on
-screen, with its score (13C HAT 24). A play and its withdrawal or challenge bonus, two lines in the GCG,
+screen (13C HAT; with its score, 13C HAT 24, when
+Settings ▸ Appearance ▸ Scores with $3 in notes is on, off at first). A play and its withdrawal or challenge bonus, two lines in the GCG,
 share one note: the play's, or the next line's when the play has none.
 In a game against MAGPIE the panel's Notes are for the game instead, for
 anything you want to keep track of; they stay with the game (and its
@@ -824,7 +836,8 @@ under it at first, a shade apart, unless set to go plain and unlabelled
 under it), and a shown bonus label stays as it is, in black or white to
 read on it. Ply says which turn after the
 play (1, the reply), and Bingos only counts only the bingos played at
-that ply, not every move. Settings ▸ Simulation has the
+that ply, not every move, and Percentages (off at first) writes each colored
+square's share of the rollouts on it, in place of its bonus label. Settings ▸ Simulation has the
 ramp's two colors, and the heat map's settings give
 the hottest square's share of the rollouts at that ply. The Infer tab heads its inference with the move inferred as the history
 writes it, "13C FEE · 26" (exch 3 for an exchange), and how many racks

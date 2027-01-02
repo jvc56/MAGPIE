@@ -6,12 +6,14 @@ name: Test GUI
 # on Linux, macOS and Windows (cross-built, as the releases are) and
 # against the web engine in Chromium and Firefox, and Playwright with axe-core on the built web app in Chromium and WebKit, at
 # desktop size and in phone profiles. Runs like test-wasm.yml: pushes to
-# main, pull requests into main, and by hand.
+# main, pull requests into main, and by hand. A draft pull request runs only
+# the desktop job, and the others when it is marked ready.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
@@ -93,6 +95,7 @@ jobs:
 
   # The contract suite against the native engine on macOS.
   macos:
+    if: github.event.pull_request.draft != true
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -141,6 +144,7 @@ jobs:
   # Windows runner, which reads the repository and the engine process's
   # path from MAGPIE_CONTRACT_REPO and MAGPIE_CONTRACT_ENGINE.
   windows-contract-build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -202,6 +206,7 @@ jobs:
   # release can't leave windows-contract without its copy: whichever runs
   # first builds and saves it, and the other finds it.
   windows-data:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -244,6 +249,7 @@ jobs:
           enableCrossOsArchive: true
 
   windows-contract:
+    if: github.event.pull_request.draft != true
     needs: [windows-contract-build, windows-data]
     runs-on: windows-latest
     timeout-minutes: 30
@@ -279,6 +285,7 @@ jobs:
           }
 
   web:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -291,6 +298,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      # In the background, as the steps up to the contract suite mostly wait
+      # for the network and the disk. "Install Playwright" waits for it.
+      - name: Start installing Playwright
+        run: |
+          nohup bash -c '
+            (set -e
+             npm ci --prefix gui/e2e
+             cd gui/e2e
+             npx playwright install --with-deps chromium webkit)
+            echo $? > "$RUNNER_TEMP/playwright-install.status"
+          ' > "$RUNNER_TEMP/playwright-install.log" 2>&1 &
 
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v14
@@ -373,8 +392,11 @@ jobs:
 
       - name: Install Playwright
         run: |
-          npm ci --prefix gui/e2e
-          cd gui/e2e && npx playwright install --with-deps chromium webkit
+          status=$RUNNER_TEMP/playwright-install.status
+          timeout 600 bash -c "until [ -s '$status' ]; do sleep 1; done" \
+            || echo "Playwright is still installing after 10 minutes"
+          cat "$RUNNER_TEMP/playwright-install.log"
+          exit "$(cat "$status" || echo 1)"
 
       - name: Playwright and axe-core
         env:

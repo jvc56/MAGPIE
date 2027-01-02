@@ -38,8 +38,11 @@ const projects = [
 
 export default defineConfig({
   testDir: "./tests",
-  // One engine per page, and each test starts its own.
-  workers: 1,
+  // Each test starts an engine of its own, with a thread per core, in a
+  // browser of its own, and they share nothing but the files served. Two at
+  // once keep CI's four cores busy; one at a time elsewhere.
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : 1,
   retries: 0,
   forbidOnly: !!process.env.CI,
   // In CI, a run that has failed this often stops: tests failing one after

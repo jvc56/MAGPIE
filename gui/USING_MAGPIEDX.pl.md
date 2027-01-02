@@ -169,7 +169,8 @@ cross-tables. Ostatnio przesłane są na początku.
 
 **Karty.** Każda partia ma własną kartę na górnym pasku. Ctrl+Tab i
 Ctrl+Shift+Tab przełączają między nimi, a Ctrl+W zamyka kartę, najpierw
-pytając, jeśli partia ma niezapisane zmiany. Karty wracają po ponownym
+pytając, jeśli partia ma niezapisane zmiany. W przeglądarce, która
+zachowuje te klawisze dla siebie, są to Alt+K, Alt+J i Alt+W. Karty wracają po ponownym
 uruchomieniu.
 
 ### Wprowadzanie partii
@@ -215,15 +216,22 @@ partii, czy na bieżąco w trakcie gry.
    mu premię za sprawdzenie, albo – przy sprawdzaniu z utratą kolejki –
    aby zapisać stratę kolejki sprawdzającego. Ctrl+Y robi to dla
    zaznaczonego ruchu, a gdy żaden nie jest zaznaczony – dla ostatniego
-   wykonanego ruchu.
+   wykonanego ruchu. Przy zasadzie z premią przycisk **+5** obok stojaka
+   dodaje premię do wybranego ruchu.
 7. **Notatki.** Pisz w panelu Notatki, aby dołączyć notatkę do ruchu,
    który zaraz zatwierdzisz, albo – po powrocie do wcześniejszej kolejki –
    do ruchu, który tam wykonano. Wpisz `$3` i naciśnij Tab, aby wstawić
-   3. ruch z listy wraz z punktami. Notatki są zapisywane w pliku GCG.
+   3. ruch z listy (także z punktami, jeśli włączysz Punkty przy $3 w
+   notatkach w Ustawienia ▸ Wygląd). **Ctrl+;** przechodzi do
+   notatek, a Ctrl+Enter zatwierdza tam ruch. Notatki są zapisywane w pliku GCG.
 8. **Cofanie i kopiowanie.** **Ctrl+Z** cofa ostatnią zmianę: płytkę
    położoną na planszy, ruch, premię za sprawdzenie, notatkę, stojak lub
    partię zastąpioną inną. **Ctrl+C** kopiuje zaznaczony ruch, na przykład
    `13C HAT`.
+9. **Przekroczenie czasu.** Po zakończeniu partii
+   **Partia ▸ Kary za przekroczenie czasu…** albo kliknięcie prawym
+   przyciskiem kolejki w Historii odejmuje punkty graczowi, który przekroczył
+   czas.
 
 Poruszaj się po partii strzałkami po obu stronach stojaka, klikając ruchy
 w Historii albo skrótami Ctrl+B i Ctrl+F (Ctrl+Home i Ctrl+End
@@ -506,8 +514,10 @@ te tabele, na standardowej planszy. Kolumny to miejsce (#), ruch, jego punkty
 (Pkt), zostawka (Zost), wartość zostawki (Wart, z korektą puli, jeśli jest),
 korekta pozycyjna (Kor), surowa ocena (Sur: punkty i własna wartość zostawki,
 bez korekty puli i korekty pozycyjnej) i ocena (Oc). Punkty, Wart i Kor
-sumują się do Oc, z wyjątkiem korekt otwarcia lub przedkońcówki. Karta
-Symulacja też może pokazać Wart, Kor i Sur, ale na początku je ukrywa; są
+sumują się do Oc, z wyjątkiem korekt otwarcia lub przedkońcówki. Sur jest
+ukryta, dopóki nie zaznaczysz jej w **Wyświetlane kolumny** (Ustawienia ▸
+Generowanie ruchów). Karta Symulacja też może pokazać Wart, Kor, Sur i Oc, ale
+na początku je ukrywa; są
 pomijane w partii z MAGPIE, która ukrywa oceny, oraz w końcówce, gdzie ich
 miejsce zajmuje korekta
 końcówki. Kliknij nagłówek kolumny, aby sortować według niej, od najwyższych
@@ -568,7 +578,7 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 
 **Czytanie tabeli**
 
-- **W%** i **Oc** to szansa ruchu na wygraną i jego średnia ocena z
+- **W%** i **OcS** to szansa ruchu na wygraną i jego średnia ocena z
   rozegrań. **Show the ± margins** (Ustawienia ▸ Symulacja,
   na początku wyłączone) dodaje obok każdej wartości jej margines błędu, przy
   ustawionym tam poziomie ufności.
@@ -576,8 +586,11 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
   (Ustawienia ▸ Symulacja), to użyteczność łączna ruchu w
   procentach.
 - **Sortuj ruchy według** (Ustawienia ▸ Symulacja) wyświetla je zamiast
-  tego według szansy na wygraną lub oceny. Kliknięcie nagłówka kolumny
+  tego według szansy na wygraną lub oceny z symulacji. Kliknięcie nagłówka kolumny
   sortuje według tej kolumny.
+- **Oc** można pokazać w ten sam sposób. To ocena sprzed symulacji, taka jak na
+  karcie Ruchy: wskaż ją, aby zobaczyć, z czego się składa.
+- **Usuń** (lub Delete) usuwa zaznaczone ruchy z listy.
 - **#** numeruje ruchy w pokazanej kolejności.
 - **To samo co 13C OoN, 1 punkt mniej** zamiast wyników ruchu: tamten ruch
   kładzie te same litery na tych samych polach i zostawia te same płytki, więc
@@ -624,7 +637,8 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
   Symulacja ▸ Symuluj zaznaczone ruchy do.
 - **Mapa cieplna.** Gdy ruch jest zaznaczony, plansza pokazuje, gdzie jego
   rozegrania kładą płytki. **Półruch** wybiera, której kolejki po ruchu to
-  dotyczy, a **Tylko skrable** liczy tylko skrable. Kolory mapy są w
+  dotyczy, a **Tylko skrable** liczy tylko skrable. **Wartości procentowe**
+  wpisują na każdym polu jego udział. Kolory mapy są w
   Ustawienia ▸ Symulacja.
 - **Księga otwarć** (na komputerze). Dla pierwszego ruchu partii
   symulacja pokazuje wyniki zasymulowane wcześniej, gdy księga otwarć

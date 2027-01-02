@@ -3,6 +3,7 @@
 #include "../compat/cdir.h"
 #include "../compat/cfile.h"
 #include "../compat/cpath.h"
+#include "../def/wmp_defs.h"
 #include "../util/fileproxy.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"

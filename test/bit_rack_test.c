@@ -10,6 +10,9 @@
 #include <assert.h>
 #include <stdint.h>
 
+// Left out of a big build: see big_left_out_tests.c.
+#ifndef MAGPIE_BIG
+
 void test_compatibility(void) {
   assert(bit_rack_type_has_expected_size());
 
@@ -191,3 +194,5 @@ void test_bit_rack(void) {
   test_hash_mixing();
   test_mul();
 }
+
+#endif // MAGPIE_BIG

@@ -666,12 +666,14 @@ fn play_columns_setting(
         (
             trc!("column heading", "Eq"),
             tr!("Equity"),
-            tr!("Equity: the play's score and leave value, with PAT; a sim's own, once it has one"),
+            tr!("Equity: the score and the leave's value, with PAT and pool shift, before any sim"),
             |shown| &mut shown.equity,
         ),
     ];
     if list == PlayList::Sim {
         columns.extend([
+            // i18n: short for Sim equity
+            (trc!("column heading", "SEq"), tr!("Sim equity"), tr!("Sim equity: the play's average equity over the sim's rollouts"), |shown| &mut shown.sim_equity),
             // i18n: short for Win percentage
             (trc!("column heading", "W%"), tr!("Win percentage"), tr!("Win percentage, from a sim"), |shown| &mut shown.win),
             // i18n: short for Blended Utility: win % blended with spread
@@ -688,7 +690,7 @@ fn play_columns_setting(
             (trc!("column heading", "PnB"), tr!("Each ply's bingo chance"), tr!("Each ply's bingo chance in a sim (P1B, P2B, …), for as many plies as Settings ▸ Simulation shows"), |shown| {
                 &mut shown.ply_bingos
             }),
-        ] as [Column; 5]);
+        ] as [Column; 6]);
     }
     let mut snapshot = *current.columns_of(list);
     let changed = current.play_columns_changed(list);
@@ -1637,6 +1639,13 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 settings.write().layout = layout;
             },
         }
+        CheckSetting {
+            // i18n: $3 is typed as it is, in a note.
+            label: tr!("Scores with $3 in notes"),
+            title: tr!("When $3 and Tab write the 3rd play in the list in a note, write its score too: 13C HAT 24"),
+            checked: current.note_play_scores,
+            onchange: move |checked| settings.write().note_play_scores = checked,
+        }
         button {
             class: "grid-button",
             r#type: "button",
@@ -2432,6 +2441,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 counted: trn!("{n} ply", "{n} plies", current.plies),
                 min: 1.0,
                 max: 10.0,
+                steps: true,
                 onset: move |plies: f64| settings.write().plies = plies as u32,
             }
             {plays_chip(state, &current)}
@@ -2461,6 +2471,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                     zero: tr!("No plies shown"),
                     min: 0.0,
                     max: 10.0,
+                    steps: true,
                     onset: move |plies: f64| settings.write().show_plies = plies as u32,
                 }
             }
@@ -2694,6 +2705,9 @@ pub fn ValueChip(
     min: f64,
     max: f64,
     #[props(default = 1.0)] step: f64,
+    /// Whether − and + beside the chip step the value.
+    #[props(default)]
+    steps: bool,
     onset: EventHandler<f64>,
 ) -> Element {
     let mut draft = use_signal(|| None::<String>);
@@ -2736,6 +2750,23 @@ pub fn ValueChip(
             }
         }
     };
+    let chip = rsx! {
+        button {
+            class: "value-chip",
+            r#type: "button",
+            title: "{title}",
+            // i18n: a setting's chip, for screen readers: "Sim plies: 5 plies"
+            "aria-label": tr!("{setting}: {value}", setting = name, value = said),
+            onclick: move |_| draft.set(Some(chip_number(value))),
+            if !lead.is_empty() {
+                span { class: "chip-unit", "{lead}" }
+                " "
+            }
+            span { class: "chip-value", "{shown}" }
+            " "
+            span { class: "chip-unit", "{words}" }
+        }
+    };
     let editing = draft.read().clone();
     rsx! {
         if let Some(typed) = editing {
@@ -2773,22 +2804,29 @@ pub fn ValueChip(
                 }
                 span { class: "chip-unit", "{after}" }
             }
-        } else {
-            button {
-                class: "value-chip",
-                r#type: "button",
-                title: "{title}",
-                // i18n: a setting's chip, for screen readers: "Sim plies: 5 plies"
-                "aria-label": tr!("{setting}: {value}", setting = name, value = said),
-                onclick: move |_| draft.set(Some(chip_number(value))),
-                if !lead.is_empty() {
-                    span { class: "chip-unit", "{lead}" }
-                    " "
+        } else if steps {
+            span { class: "chip-steps", role: "group", "aria-label": "{name}",
+                button {
+                    class: "chip-step",
+                    r#type: "button",
+                    // i18n: {setting} is a setting's name, as "Plies".
+                    "aria-label": tr!("{setting}: one fewer", setting = name),
+                    disabled: value <= min,
+                    onclick: move |_| onset.call((value - step).max(min)),
+                    "−"
                 }
-                span { class: "chip-value", "{shown}" }
-                " "
-                span { class: "chip-unit", "{words}" }
+                {chip}
+                button {
+                    class: "chip-step",
+                    r#type: "button",
+                    "aria-label": tr!("{setting}: one more", setting = name),
+                    disabled: value >= max,
+                    onclick: move |_| onset.call((value + step).min(max)),
+                    "+"
+                }
             }
+        } else {
+            {chip}
         }
     }
 }
@@ -3566,7 +3604,7 @@ fn sim_more_settings(
                     },
                     option { value: "utility", selected: current.sim_sort == SimSort::Utility, {tr!("Blended utility (the sim's ranking)")} }
                     option { value: "win", selected: current.sim_sort == SimSort::Win, {tr!("Win %")} }
-                    option { value: "equity", selected: current.sim_sort == SimSort::Equity, {tr!("Equity")} }
+                    option { value: "equity", selected: current.sim_sort == SimSort::Equity, {tr!("Sim equity")} }
                 }
             }
             NumberSetting {

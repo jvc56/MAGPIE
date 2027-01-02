@@ -2187,7 +2187,8 @@ static void single_drop_to_small_move(bool found, const SingleDrop *best,
 
   // Build tiny_move following the same convention as small_move_set_all:
   // for vertical, row_start and col_start are swapped before storing.
-  uint64_t tm = (uint64_t)best->ml << SMALL_MOVE_TILES_SHIFT;
+  uint64_t tm = small_move_tile_bits(best->ml, SMALL_MOVE_TILES_SHIFT);
+  tm |= small_move_count_bits(1);
   if (is_blank) {
     tm |= 1ULL << SMALL_MOVE_BLANKS_SHIFT; // blank flag for tile index 0
   }
@@ -3862,12 +3863,18 @@ static int32_t negamax_greedy_leaf_playout(EndgameCtxWorker *worker,
   } else if (!game_ended) {
     // End-of-game rack adjustments if game didn't end naturally
     const LetterDistribution *ld = game_get_ld(worker->game_copy);
-    int32_t sp_rack =
-        equity_to_int(calculate_end_rack_points(player_get_rack(sp), ld));
-    int32_t op_rack =
-        equity_to_int(calculate_end_rack_points(player_get_rack(op), ld));
-    greedy_spread -= sp_rack;
-    greedy_spread += op_rack;
+    const Rack *sp_rack = player_get_rack(sp);
+    const Rack *op_rack = player_get_rack(op);
+    if (natural_end) {
+      // The playout ended on passes, which charges each player for the tiles
+      // they hold. It is not what a player who goes out gets for them, twice
+      // that.
+      greedy_spread += equity_to_int(calculate_end_rack_penalty(sp_rack, ld) -
+                                     calculate_end_rack_penalty(op_rack, ld));
+    } else {
+      greedy_spread += equity_to_int(calculate_end_rack_points(op_rack, ld) -
+                                     calculate_end_rack_points(sp_rack, ld));
+    }
   }
 
   if (cache_tails && natural_end && !playout_interrupted) {
@@ -5035,7 +5042,11 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
           if (deferred != NULL) {
             deferred[idx] = false;
           }
-          best_value = MAX(best_value, bound);
+          if (bound > best_value) {
+            // The line is of a move worth less than the bound.
+            best_value = bound;
+            pvline_clear(pv);
+          }
           continue;
         }
       }
@@ -5054,7 +5065,10 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
             if (deferred != NULL) {
               deferred[idx] = false;
             }
-            best_value = MAX(best_value, bound);
+            if (bound > best_value) {
+              best_value = bound;
+              pvline_clear(pv);
+            }
             continue;
           }
         }
@@ -5796,14 +5810,13 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
   // value hasn't changed — result is stable and we can bank the remaining time.
   // INT32_MIN is the sentinel meaning "not yet crossed the soft limit".
   int32_t soft_limit_pv_value = INT32_MIN;
-  // Single-thread multi-PV/per-root reporting already gives every root move a
-  // private aspiration window in abdada_negamax.  Top-1 searches use PVS at
-  // the root, so a narrow window around the preceding IDS value can prune the
-  // whole tree without sacrificing an exact result (failures are widened and
-  // re-searched below).
-  const bool use_aspiration = worker->solver->threads > 1 ||
-                              (worker->solver->num_top_moves == 1 &&
-                               !solver_needs_exact_root_values(worker->solver));
+  // A narrow window around the preceding IDS value can prune the whole tree
+  // without sacrificing the best move's exact value (failures are widened and
+  // re-searched below). A root move worse than the window gets only a bound,
+  // so solves that need other root moves' values can't use it, whatever their
+  // thread count. Those give every root move a private aspiration window in
+  // abdada_negamax instead.
+  const bool use_aspiration = !solver_needs_exact_root_values(worker->solver);
 
   if (worker->solver->first_win_optim) {
     // search a very small window centered around 0; we're just trying to find
@@ -6694,6 +6707,16 @@ void endgame_solve_inline(EndgameCtx **ctx, const EndgameArgs *endgame_args,
       endgame_results_get_max_depth(results));
 }
 
+bool endgame_supports_racks(const Game *game) {
+  // The machine letters are 1 to the distribution's size less one, the blank
+  // being 0.
+  const int max_letter = SMALL_MOVE_MAX_LETTER;
+  if (max_letter >= MAX_ALPHABET_SIZE) {
+    return true;
+  }
+  return ld_get_size(game_get_ld(game)) - 1 <= max_letter;
+}
+
 void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
                    EndgameResults *results, ErrorStack *error_stack) {
   assert(ctx);
@@ -6704,6 +6727,14 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
                          "bag must be empty to solve an endgame, but have %d "
                          "letters in the bag",
                          bag_size));
+    return;
+  }
+  if (!endgame_supports_racks(endgame_args->game)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_ENDGAME_ALPHABET_TOO_LARGE,
+        get_formatted_string("with racks of %d tiles, the endgame solver "
+                             "supports alphabets of up to %d letters",
+                             RACK_SIZE, SMALL_MOVE_MAX_LETTER));
     return;
   }
 
@@ -6811,9 +6842,13 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
     num_pvs = 1;
     if (solver->num_top_moves > 1) {
       // Extract top-K root moves from best thread's arena.
-      num_pvs = extract_multi_pvs(solver, solver->workers[best_thread],
-                                  endgame_args->game, local_pvs,
-                                  solver->num_top_moves, best_depth);
+      // They are solved to the depth the best line's value is proven for: the
+      // depth the search stopped at can be less, when a shallower search
+      // proved the value.
+      num_pvs = extract_multi_pvs(
+          solver, solver->workers[best_thread], endgame_args->game, local_pvs,
+          solver->num_top_moves,
+          endgame_results_get_depth(results, ENDGAME_RESULT_BEST));
     }
   }
 

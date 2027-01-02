@@ -1,0 +1,76 @@
+name: Test big build
+# The whole suite on a big build (BIG=1), run by hand on any branch:
+#   gh workflow run test-big.yml --ref BRANCH
+# Run it after a change to the big build's code and before a release. ci's
+# unit-tests-big job runs only the tests that are about the big build itself.
+on:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit-tests-big:
+    name: unit-tests-big (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [release, sanitize]
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up GCC
+        uses: egor-tensin/setup-gcc@v1
+        with:
+          version: latest
+          platform: x64
+
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache@v3
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files and convert lexica
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh && ./convert_lexica.sh
+
+      # A big build (BIG=1) has wordmaps of its own kind, made here from the word
+      # graphs and removed at the end, so that the data cache never holds them.
+      - name: Build a big release and make the wordmaps
+        run: |
+          make magpie BIG=1 BUILD=no_pgo_release
+          for kwg in data/lexica/*.kwg; do
+            [[ "$kwg" == *_super.kwg ]] && continue
+            ./bin/magpie_big convert dawg2wordmap "$(basename "$kwg" .kwg)"
+          done
+          ls -l data/lexica/*.bwmp
+
+      # Every test of the default suite but contribute and contributeplayers, as
+      # a big build refuses to contribute.
+      - name: Build and run big release tests
+        if: matrix.part == 'release'
+        run: |
+          make magpie_test BIG=1 BUILD=no_pgo_release
+          python3 scripts/ci_tests.py run big bin/magpie_test_big
+
+      - name: Build and run big sanitizer tests
+        if: matrix.part == 'sanitize'
+        run: |
+          make magpie_test BIG=1 BUILD=sanitize
+          python3 scripts/ci_tests.py run sanitize bin/magpie_test_big --tests "bigwmp bigbuild wordmapmovegen movegen gameplay sim infer"
+
+      # With the same wordmaps.
+      - name: Build and run big 21x21 sanitizer tests
+        if: matrix.part == 'sanitize'
+        run: |
+          make magpie_test BIG=1 BUILD=sanitize BOARD_DIM=21
+          python3 scripts/ci_tests.py run super-sanitize bin/magpie_test_big21
+
+      - name: Remove the wordmaps
+        if: always()
+        run: rm -f data/lexica/*.bwmp

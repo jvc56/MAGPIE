@@ -8,6 +8,7 @@
 #include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
+#include "../src/def/wmp_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
 #include "../src/ent/endgame_results.h"
@@ -3169,9 +3170,11 @@ static void test_config_auto_tables_from_build_to_eviction(void) {
   copy_test_file("testdata/lexica/CSW21_ab.kwg", kwg);
   copy_test_file("testdata/lexica/CSW21_ab.klv2", klv);
   // A table an earlier run built, which this one does not use.
-  char *old_table = get_formatted_string("%s/CSW21_old.wmp", lexica);
+  char *old_table =
+      get_formatted_string("%s/CSW21_old" WORDMAP_EXTENSION, lexica);
   copy_test_file("testdata/lexica/CSW21_ab.klv2", old_table);
-  char *manifest_path = get_formatted_string("%s/auto_tables.txt", dir);
+  char *manifest_path =
+      get_formatted_string("%s/" AUTO_TABLE_MANIFEST_FILENAME, dir);
   contribute_tables_record_built(manifest_path, "wmp", "CSW21_old", old_table);
   char *data_paths = get_formatted_string("%s:%s", dir, DEFAULT_TEST_DATA_PATH);
   const ConfigArgs args = {.data_paths = data_paths,
@@ -3193,7 +3196,8 @@ static void test_config_auto_tables_from_build_to_eviction(void) {
     // Over the cap: the unused table goes, and those in use stay.
     assert(strstr(output, "to keep them within their disk cap"));
     assert(!cfile_access(old_table, CFILE_ACCESS_EXISTS));
-    char *wmp = get_formatted_string("%s/%s.wmp", lexica, lexicon);
+    char *wmp =
+        get_formatted_string("%s/%s" WORDMAP_EXTENSION, lexica, lexicon);
     assert(cfile_access(wmp, CFILE_ACCESS_EXISTS));
 
     // A wordmap cut short is left out: said once, with no error, and not
@@ -3303,7 +3307,8 @@ static void test_config_builds_missing_tables_on_first_use(void) {
 
     // What was built is in the program's own manifest, the only tables it
     // ever deletes, and not in contribute's.
-    char *manifest_path = get_formatted_string("%s/auto_tables.txt", dir);
+    char *manifest_path =
+        get_formatted_string("%s/" AUTO_TABLE_MANIFEST_FILENAME, dir);
     ContributeTableManifest *manifest =
         contribute_table_manifest_read(manifest_path);
     assert(manifest->count == 1);
@@ -3322,6 +3327,7 @@ static void test_config_builds_missing_tables_on_first_use(void) {
     assert(!cfile_access(contribute_manifest, CFILE_ACCESS_EXISTS));
     free(contribute_manifest);
 
+#ifndef MAGPIE_BIG
     // A lexicon with no wordmap support says why it has no wordmap instead
     // of naming a convert command that cannot build one.
     const char *unsupported = "CSW21_ab_superfirstuse";
@@ -3341,6 +3347,7 @@ static void test_config_builds_missing_tables_on_first_use(void) {
     free(unsupported_command);
     free(unsupported_klv);
     free(unsupported_kwg);
+#endif
   }
   free(command);
   config_destroy(config);
@@ -3936,6 +3943,93 @@ static void exec_with_path(Config *config, const char *command,
   free(full_command);
 }
 
+// A failed load replaces the history, so it is looked up each time.
+static int get_num_history_events(const Config *config) {
+  return game_history_get_num_events(config_get_game_history(config));
+}
+
+// A game file that can't be read to its end leaves nothing of itself behind,
+// whether load or analyze read it. What it left used to crash the next export.
+void test_config_failed_first_load(void) {
+  char *directory = test_platform_make_temporary_directory("magpie_bad_load");
+  char *bad_path = write_test_gcg(directory, "bad.gcg",
+                                  "#lexicon CSW21\n#player1 a a\n#player2 b b\n"
+                                  ">a: AEINRST 8D NASTIER +66 66\nbad line\n");
+  char *export_path = get_formatted_string("%s/export.gcg", directory);
+  const char *commands[] = {"load", "analyze"};
+  for (int command_idx = 0; command_idx < 2; command_idx++) {
+    Config *config =
+        config_create_or_die("set -lex CSW21 -wmp false -threads 1");
+    const game_variant_t variant = config_get_game_variant(config);
+    exec_with_path(config, commands[command_idx], bad_path,
+                   ERROR_STATUS_GCG_PARSE_NO_MATCHING_TOKEN);
+    assert(get_num_history_events(config) == 0);
+    assert(config_get_game_variant(config) == variant);
+    exec_with_path(config, "export", export_path,
+                   ERROR_STATUS_EXPORT_NO_GAME_EVENTS);
+    assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
+
+    // A game that was there before stays.
+    assert_config_exec_status(config, "load testdata/gcgs/success_standard.gcg",
+                              ERROR_STATUS_SUCCESS);
+    const int num_events = get_num_history_events(config);
+    exec_with_path(config, commands[command_idx], bad_path,
+                   ERROR_STATUS_GCG_PARSE_NO_MATCHING_TOKEN);
+    assert(num_events > 0 && get_num_history_events(config) == num_events);
+    exec_with_path(config, "export", export_path, ERROR_STATUS_SUCCESS);
+    config_destroy(config);
+  }
+  free(export_path);
+  free(bad_path);
+  test_platform_remove_directory_tree(directory);
+  free(directory);
+}
+
+static void assert_player_has_rack(const Config *config, int player_idx,
+                                   const char *rack_string) {
+  Rack rack;
+  rack_set_dist_size_and_reset(&rack, ld_get_size(config_get_ld(config)));
+  rack_set_to_string(config_get_ld(config), &rack, rack_string);
+  assert(racks_are_equal(&rack, player_get_rack(game_get_player(
+                                    config_get_game(config), player_idx))));
+}
+
+// With an empty bag, giving one player a short rack gives the other all the
+// tiles it leaves, which can be ones that the first player's phony showed. The
+// rack command then stopped MAGPIE.
+void test_config_rack_after_phony_with_empty_bag(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -wmp false");
+  assert_config_exec_status(
+      config,
+      "cgp J6DENCH3/E8U5/R3B4R5/BRAVI2PUDDING1/OE2O4I5/AN2l1C2E5/1D2O1O1AR5/"
+      "1ZO1G1QIS6/GIF1YOU1T6/AN3XI1E6/LAT1WO2R6/L1O4NIEVEFUL/AWK5A6/"
+      "NYE2PEASAnT3/TERMLIES7 HIMT/EST 480/526 0",
+      ERROR_STATUS_SUCCESS);
+  const char *commands[] = {
+      "commit N2 HIGMT", "challenge", "rack EST",
+      "commit pass",     "rack T",    "commit pass",
+  };
+  for (size_t command_idx = 0;
+       command_idx < sizeof(commands) / sizeof(commands[0]); command_idx++) {
+    assert_config_exec_status(config, commands[command_idx],
+                              ERROR_STATUS_SUCCESS);
+  }
+  assert_player_has_rack(config, 1, "EHIMST");
+  const Bag *bag = game_get_bag(config_get_game(config));
+  const int bag_count = bag_get_letters(bag);
+  // Tiles that the phony showed aren't the other player's, and refusing them
+  // leaves the racks as they were.
+  assert_config_exec_status(config, "rack HI",
+                            ERROR_STATUS_CONFIG_LOAD_RACK_NOT_IN_BAG);
+  assert_player_has_rack(config, 0, "T");
+  assert_player_has_rack(config, 1, "EHIMST");
+  assert(bag_get_letters(bag) == bag_count);
+  assert_config_exec_status(config, "rack EST", ERROR_STATUS_SUCCESS);
+  assert_player_has_rack(config, 0, "HIMT");
+  assert_player_has_rack(config, 1, "EST");
+  config_destroy(config);
+}
+
 // After a failed load, the game from before it is back, along with the
 // lexical data it and its saved endgame results borrow.
 static void assert_restored_standard_game(const Config *config,
@@ -4272,6 +4366,8 @@ void test_config(void) {
   test_config_lexicon_change_clears_endgame_tt();
   test_config_bingo_bonus_change_clears_endgame_tt();
   test_config_load_replacing_lexical_data();
+  test_config_failed_first_load();
+  test_config_rack_after_phony_with_empty_bag();
   test_config_game_event_results_follow_navigation();
   test_config_sim_with_inference_results_saved_to_game_event();
 }

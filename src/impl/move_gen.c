@@ -100,6 +100,7 @@ void generator_destroy(MoveGen *gen) {
   if (!gen) {
     return;
   }
+  wmp_blank_word_cache_destroy(&gen->blank_word_cache);
   free(gen);
 }
 

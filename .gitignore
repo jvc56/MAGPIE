@@ -31,6 +31,8 @@ cppcheck_*
 TODO
 *.DS_Store
 settings.txt
+settings_big.txt
+settings_big21.txt
 peg_output.txt
 
 # Node.js / Playwright

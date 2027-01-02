@@ -6,6 +6,7 @@
 //! the note. In a note, `$3` and Tab write the 3rd play in the list.
 
 use crate::bonus::{challenge_bonus, is_lost_turn, note_text, phony_withdrawal, with_lost_turn};
+use crate::layout::NotesPlace;
 use crate::state::AppState;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -14,7 +15,8 @@ use magpie_client::types::{display_move_text, GameAction};
 /// How long typing pauses before the note is saved, in milliseconds.
 const SAVE_PAUSE_MS: u64 = 700;
 
-/// The plays of the list on screen, each as a note writes it, `13C HAT 24`,
+/// The plays of the list on screen, each as a note writes it, `13C HAT` (and
+/// its score, when Settings ▸ Appearance ▸ Scores with $3 in notes is on),
 /// by the number the list gives it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListedPlays {
@@ -82,6 +84,29 @@ impl AppState {
         Some(self.notation().move_text(&text))
     }
 
+    /// Puts the keyboard in the notes, at their end: shown again if they are
+    /// hidden, or behind zen mode or the edge of a narrow window.
+    pub fn focus_notes(mut self) {
+        self.set_zen(false);
+        let mut layout = self.settings.peek().layout.clone().sanitized();
+        if layout.notes_place() == NotesPlace::Hidden {
+            layout.place_notes(NotesPlace::UnderUnseen);
+            self.settings.write().layout = layout;
+        }
+        spawn_forever(async move {
+            // Once the box is drawn.
+            crate::platform::sleep_ms(60).await;
+            document::eval(
+                "const box = document.querySelector('textarea.note-text'); \
+                 if (box) { \
+                   box.closest('.dock-column[data-folded]')?.setAttribute('data-open', ''); \
+                   box.focus(); \
+                   box.setSelectionRange(box.value.length, box.value.length); \
+                 }",
+            );
+        });
+    }
+
     /// Whether the note box holds the note on a move not made yet: at the
     /// end of a game that isn't over.
     pub fn notes_next_move(&self) -> bool {
@@ -106,7 +131,11 @@ impl AppState {
         let cursor = *self.cursor.read();
         match (self.note_target(), self.record.read().as_ref()) {
             (Some((note_at, play)), Some(record)) if play == cursor => {
-                note_text(record.note(note_at)).trim().to_string()
+                // As typed, when Ctrl+Enter comes before it is saved.
+                match self.note_draft.read().as_ref() {
+                    Some((at, draft)) if *at == note_at => draft.trim().to_string(),
+                    _ => note_text(record.note(note_at)).trim().to_string(),
+                }
             }
             _ => String::new(),
         }
@@ -242,8 +271,9 @@ pub fn NoteBox() -> Element {
                 // Kept while the note is typed, though each save changes
                 // the record: anew for another move or game. A key counts
                 // only on a list's items, so the box is the one item of a
-                // list keyed by the move and the game.
-                for box_key in std::iter::once(format!("{index}-{}-{player}", events.len())) {
+                // list keyed by the move and the game: by the play, whichever of
+                // its turn's events has the note, as clearing it changes that.
+                for box_key in std::iter::once(format!("{play}-{}-{player}", events.len())) {
                     NoteText {
                         key: "{box_key}",
                         index,
@@ -379,6 +409,8 @@ fn NoteText(index: usize, saved: String, disabled: bool) -> Element {
     let mut text = use_signal(|| saved.clone());
     // Each edit's number: only the last one's pause saves.
     let mut edits = use_signal(|| 0u64);
+    let mut draft = state.note_draft;
+    use_drop(move || draft.set(None));
     rsx! {
         textarea {
             id: "move-note",
@@ -389,6 +421,7 @@ fn NoteText(index: usize, saved: String, disabled: bool) -> Element {
             value: "{text}",
             oninput: move |event| {
                 text.set(event.value());
+                draft.set(Some((index, event.value())));
                 let edit = *edits.peek() + 1;
                 edits.set(edit);
                 spawn(async move {
@@ -451,6 +484,10 @@ mod tests {
             state.cursor.set(0);
             assert!(!state.notes_next_move());
             assert_eq!(state.note_to_commit(), "first");
+            // Also as it is being typed, before it is saved.
+            state.note_draft.set(Some((0, "typed".into())));
+            assert_eq!(state.note_to_commit(), "typed");
+            state.note_draft.set(None);
             // Once the game is over, the box is the last move's.
             state.cursor.set(1);
             game.ended = true;

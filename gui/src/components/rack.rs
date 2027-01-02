@@ -1,15 +1,17 @@
+use crate::bonus::ChallengedPlay;
 use crate::components::toolbar::NavButtons;
 use crate::state::AppState;
 use dioxus::prelude::*;
 
 /// The rack, in the order Start, Back, Shuffle, Return tiles, the rack,
-/// Type the rack, Random rack, Forward, End. The rack is typed in its place
+/// Type the rack, Random rack, Challenge (under a bonus rule), Forward, End. The rack is typed in its place
 /// (RackBar). The row is in a room that dock.js centers on the board's
 /// squares when the panel is right over or under the board.
 #[component]
 pub fn RackPanel() -> Element {
+    let state = use_context::<AppState>();
     rsx! {
-        div { class: "rack-panel",
+        div { class: if state.offers_challenge() { "rack-panel has-challenge" } else { "rack-panel" },
             div { class: "rack-room",
                 div { class: "rack-row",
                     NavButtons { forward: false }
@@ -45,6 +47,45 @@ fn to_first_play(state: AppState) {
         "requestAnimationFrame(() => {{ {} }});",
         crate::components::analysis::FIRST_PLAY
     ));
+}
+
+/// Records that the play selected was challenged and stood: a button
+/// showing the points that adds, "+5". Pressing it isn't a click in the rack
+/// panel, so a play selected in the history stays the one selected.
+#[component]
+fn ChallengeButton() -> Element {
+    let state = use_context::<AppState>();
+    let points = state.challenge_bonus_points();
+    let selected = state.challenged_play();
+    let play = match &selected {
+        Some(ChallengedPlay::ToCommit(mv)) => Some(state.notation().move_text(&mv.text)),
+        Some(ChallengedPlay::Made(index)) => state.event_text(*index),
+        None => None,
+    };
+    let title = match play {
+        // i18n: {play} is the play selected, as "8D QUIZ"; {points} the points its challenge adds.
+        Some(play) => tr!(
+            "Challenge: {play} was challenged and stood, which adds {points} points",
+            play,
+            points
+        ),
+        None => tr!(
+            "Challenge: select a play of tiles to add {points} points to",
+            points
+        ),
+    };
+    rsx! {
+        button {
+            class: "icon-button challenge",
+            title: "{title}",
+            "aria-label": "{title}",
+            disabled: selected.is_none(),
+            onpointerdown: move |event| event.stop_propagation(),
+            onfocusin: move |event| event.stop_propagation(),
+            onclick: move |_| state.challenge_selected_play(),
+            "+{points}"
+        }
+    }
 }
 
 /// The rack's tiles, or, while it is typed (and while it is empty), the
@@ -525,6 +566,9 @@ fn RackBar() -> Element {
                         path { d: "M3 17h3.5c1.6 0 2.7-.6 3.6-1.7M13.9 8.7C14.8 7.6 15.9 7 17.5 7H21" }
                         path { d: "m18 4 3 3-3 3M18 14l3 3-3 3" }
                     }
+                }
+                if state.offers_challenge() {
+                    ChallengeButton {}
                 }
             }
         }

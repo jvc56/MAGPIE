@@ -880,6 +880,11 @@ bool peg_move_empties_bag(const Move *move, int bag_size);
 
 // ----- Entry points -----------------------------------------------------
 
+// Whether the solver takes this build's RACK_SIZE, whatever the racks hold:
+// they are refilled from the bag. It takes at most PEG_MAX_RACK_SIZE, though
+// the endgames it ends in can be solved with larger racks.
+bool peg_supports_rack_size(void);
+
 // Solve PEG analysis for args->game. Fills *out. Caller owns out->top_cands
 // and out->per_scenario; free via peg_result_destroy. Pushes onto error_stack
 // on failure (game out of PEG range, alloc fail, etc.).

@@ -174,7 +174,8 @@ dernières mises en ligne viennent en tête.
 
 **Onglets.** Chaque partie a son propre onglet dans la barre du haut. Ctrl+Tab et
 Ctrl+Shift+Tab passent de l'un à l'autre, et Ctrl+W en ferme un, en demandant
-d'abord confirmation si la partie a des modifications non enregistrées. Vos
+d'abord confirmation si la partie a des modifications non enregistrées. Dans un
+navigateur, qui garde ces touches pour lui, ce sont Alt+K, Alt+J et Alt+W. Vos
 onglets reviennent quand vous relancez l'application.
 
 ### Saisir une partie
@@ -221,14 +222,23 @@ feuille de marque ou pendant que la partie se joue.
    donner un bonus de contestation ou, avec la règle Double challenge, pour
    enregistrer le tour perdu par le contestataire. Ctrl+Y fait de même pour le
    coup sélectionné ou, si aucun ne l'est, pour le dernier coup joué.
+   Avec une règle de bonus, le bouton **+5** à côté du tirage ajoute le bonus au
+   coup sélectionné.
 7. **Notes.** Tapez dans le panneau Notes pour attacher une note au coup que vous
    allez valider ou, si vous êtes revenu à un tour précédent, au coup qui y a été
-   joué. Tapez `$3` puis Tab pour écrire le 3e coup de la liste, avec ses points.
-   Les notes sont enregistrées dans le GCG.
+   joué. Tapez `$3` puis Tab pour écrire le 3e coup de la liste (avec ses points
+   aussi, si vous activez Points avec $3 dans les notes dans Paramètres ▸
+   Apparence).
+   **Ctrl+;** va aux notes, et Ctrl+Enter y valide le coup. Les notes sont
+   enregistrées dans le GCG.
 8. **Annuler et copier.** **Ctrl+Z** annule la dernière modification : une lettre
    posée sur la grille, un coup, un bonus de contestation, une note, un tirage ou
    une partie remplacée par une autre. **Ctrl+C** copie le coup sélectionné, sous
    la forme `13C HAT`.
+9. **Dépassement de temps.** Une fois la partie finie,
+   **Partie ▸ Pénalités de dépassement de temps…**, ou un clic droit sur un
+   tour dans l'Historique, retire des points à un joueur qui a dépassé son
+   temps.
 
 Parcourez la partie avec les flèches de part et d'autre du tirage, en cliquant
 sur les coups dans l'Historique, ou avec Ctrl+B et Ctrl+F (Ctrl+Home et Ctrl+End
@@ -525,8 +535,9 @@ lettres non vues, s'il y en a un), l'ajustement positionnel (AjP), son équité
 brute (Brut : le score et la valeur propre du reliquat, sans ajustement aux
 lettres non vues ni AjP) et son équité (Éq). Le score, Val et AjP
 s'additionnent pour donner Éq, à l'exception de tout ajustement d'ouverture ou
-d'avant-fin de partie. L'onglet Simulation peut aussi afficher Val, AjP et
-Brut, qu'il masque au départ ; ils sont omis dans une partie contre MAGPIE, qui
+d'avant-fin de partie. Brut est masqué tant qu'il n'est pas
+coché dans **Colonnes affichées** (Paramètres ▸ Génération des coups). L'onglet
+Simulation peut aussi afficher Val, AjP, Brut et Éq, qu'il masque au départ ; ils sont omis dans une partie contre MAGPIE, qui
 masque les équités, et en fin de partie, où l'ajustement de fin de partie
 prend leur place. Cliquez sur l'en-tête d'une colonne pour trier selon elle,
 de la plus haute à la plus basse valeur ; cliquez de nouveau pour inverser
@@ -586,15 +597,19 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 
 **Lire le tableau**
 
-- **%V** et **Éq** sont la probabilité de victoire et l'équité moyenne du coup sur
+- **%V** et **ÉqS** sont la probabilité de victoire et l'équité moyenne du coup sur
   ses parties simulées. **Show the ± margins** (Paramètres ▸ Simulation,
   désactivé au départ) met à côté de chacun sa marge d'erreur, au niveau de
   confiance réglé au même endroit.
 - **UC**, affiché quand il est coché dans **Colonnes affichées** (Paramètres ▸
   Simulation), est l'utilité combinée du coup, en pourcentage.
 - **Trier les coups par** (Paramètres ▸ Simulation) les liste plutôt par % de
-  victoire ou par équité. Cliquer sur l'en-tête d'une colonne trie selon cette
+  victoire ou par équité de simulation. Cliquer sur l'en-tête d'une colonne trie selon cette
   colonne.
+- **Éq** peut être affichée de la même manière. C'est l'équité avant la
+  simulation, comme dans l'onglet Coups : pointez-en une pour voir comment elle
+  se calcule.
+- **Retirer** (ou Delete) ôte de la liste les coups sélectionnés.
 - **#** numérote les coups dans l'ordre affiché.
 - **Identique à 13C OoN, 1 point de moins**, à la place des résultats d'un
   coup : cet autre coup pose les mêmes lettres sur les mêmes cases et garde le
@@ -639,7 +654,8 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
   Simuler les coups sélectionnés jusqu'à.
 - **Carte de chaleur.** Quand un coup est sélectionné, la grille montre où ses
   parties simulées posent des lettres. **Coup** choisit le tour après le coup,
-  et **Scrabbles seulement** ne compte que les scrabbles. Ses couleurs sont
+  et **Scrabbles seulement** ne compte que les scrabbles. **Pourcentages**
+  écrit sur chaque case sa part. Ses couleurs sont
   dans Paramètres ▸ Simulation.
 - **Bibliothèque d'ouvertures** (sur ordinateur). Pour le premier coup d'une
   partie, une simulation affiche des résultats simulés à l'avance quand la

@@ -1,6 +1,8 @@
 #ifndef WMP_H
 #define WMP_H
 
+#include "big_wmp_adapter.h" // IWYU pragma: export
+
 #include "../compat/cfile.h"
 #include "../compat/endian_conv.h"
 #include "../compat/endian_io.h"
@@ -21,6 +23,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifndef MAGPIE_BIG
 // WordMap binary format:
 // ======================
 // 1 byte: major version number
@@ -949,6 +953,11 @@ wfl_get_double_blank_entry(const WMPForLength *wfl, const BitRack *bit_rack) {
 
 static inline const char *wmp_get_name(const WMP *wmp) { return wmp->name; }
 
+static inline const WMPForLength *wmp_get_for_length(const WMP *wmp,
+                                                     int word_length) {
+  return &wmp->wfls[word_length];
+}
+
 // A value that is unique to this loaded WMP instance: a hash of the base
 // addresses and entry counts of its freshly-allocated internal maps. Two
 // different loads of even the same lexicon produce different fingerprints
@@ -1151,5 +1160,7 @@ static inline void wmp_write_to_file(const WMP *wmp, const char *filename,
                                                : "unknown I/O failure"));
   }
 }
+
+#endif // MAGPIE_BIG
 
 #endif

@@ -1,9 +1,8 @@
 //! Picking plays in the Moves and Sim tabs: one by a click, more by Ctrl+
 //! click, a run by Shift+click or by dragging. In Moves the plays picked
 //! can be simulated, a new sim of just them, or removed from the list, and
-//! the list cleared. A sim's plays are the move list's simmed, not a list
-//! of their own: the ones picked can only be simmed on, to a number of
-//! iterations each (continuation.rs).
+//! the list cleared. In Sim they can be simmed on, to a number of
+//! iterations each (continuation.rs), or removed from its results.
 //!
 //! `picked` holds the plays picked, by their engine notation, so a sim
 //! that ranks them again keeps them picked; `selected` is the one shown on
@@ -111,9 +110,10 @@ impl AppState {
             .map(|choice| choice.mv.ucgi.clone())
     }
 
-    /// Whether the plays picked can be removed: in Moves alone.
+    /// Whether the plays picked can be removed: in Moves and Sim.
     pub fn can_remove_picked(&self) -> bool {
-        *self.analysis_tab.read() == EngineTab::Moves && !self.picked_choices().is_empty()
+        matches!(*self.analysis_tab.read(), EngineTab::Moves | EngineTab::Sim)
+            && !self.picked_choices().is_empty()
     }
 
     /// Empties the move list, until the moves are generated again.
@@ -143,6 +143,10 @@ impl AppState {
             .write()
             .retain(|choice| !gone.contains(&choice.mv.ucgi));
         self.clear_picks();
+        if *self.analysis_tab.read() == EngineTab::Sim {
+            self.forget_simmed(gone);
+            return;
+        }
         if let Some(key) = self.analysis_key(GENERATE_SLOT) {
             if self.choices.read().is_empty() {
                 self.forget_analysis(&key);
@@ -150,6 +154,50 @@ impl AppState {
                 self.save_analysis(key);
             }
         }
+    }
+
+    /// Leaves the plays `gone` out of the sim shown: out of what it goes on
+    /// with, and of what it reports while it runs.
+    fn forget_simmed(mut self, gone: Vec<String>) {
+        rank_again(&mut self.choices.write());
+        if let Some(base) = self.sim_base.write().as_mut() {
+            base.choices
+                .retain(|choice| !gone.contains(&choice.mv.ucgi));
+        }
+        let status = {
+            let mut sim = self.sim.write();
+            sim.named.retain(|play| !gone.contains(play));
+            sim.added.retain(|play| !gone.contains(play));
+            sim.removed.extend(gone);
+            sim.clone()
+        };
+        // Running, it is kept once it ends.
+        if status.running {
+            return;
+        }
+        if let Some(key) = status.kept_key {
+            if self.choices.read().is_empty() {
+                self.forget_analysis(&key);
+            } else {
+                self.save_analysis(key);
+            }
+        }
+    }
+
+    /// Why the plays picked in the Sim tab can't be simmed on now, when they
+    /// can't.
+    pub fn sim_to_refusal(&self) -> Option<&'static str> {
+        if *self.analysis_tab.read() != EngineTab::Sim || self.can_sim_picked() {
+            return None;
+        }
+        let sim = self.sim.read();
+        Some(if sim.running {
+            tr!("The sim is still running: stop it first, then sim the plays selected on.")
+        } else if sim.from_book {
+            tr!("These results are the opening book's: sim the position instead to sim the plays yourself.")
+        } else {
+            tr!("There is no sim here to go on with: start a new one.")
+        })
     }
 
     /// Whether the plays picked can be simulated: from Moves or a solve,
@@ -274,6 +322,13 @@ impl AppState {
             ..SimParams::default()
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
+    }
+}
+
+/// Numbers `choices` from 1 in their order, for plays taken out of them.
+pub fn rank_again(choices: &mut [Choice]) {
+    for (index, choice) in choices.iter_mut().enumerate() {
+        choice.rank = Some(index + 1);
     }
 }
 

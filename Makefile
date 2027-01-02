@@ -27,6 +27,14 @@ endif
 ifndef RACK_SIZE
 RACK_SIZE = 7
 endif
+# BIG=1 builds magpie_big: larger alphabets, and wordmaps for them, for 21x21
+# boards and for more than two blanks (see src/ent/big_wmp.h). BOARD_DIM and
+# RACK_SIZE are chosen as for any build.
+ifneq ($(filter-out 1,$(BIG)),)
+$(error BIG is 1 or unset, not '$(BIG)')
+endif
+BIG_SUFFIX := $(if $(BIG),_big$(if $(filter-out 15,$(BOARD_DIM)),$(BOARD_DIM)))
+SIZE_DEFINES := -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE)$(if $(BIG), -DMAGPIE_BIG)
 
 # The portable optimized build. Identical to no_pgo_release except that the
 # instruction set is fixed instead of being whatever the building machine
@@ -105,9 +113,9 @@ endif
 # flavor is that the target is fixed, so changing it has to recompile rather
 # than relink objects built for the old one.
 ifneq ($(filter portable_release gui_core,$(BUILD)),)
-OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)$(if $(GUI_CORE_LTO),-lto)-$(PORTABLE_MARCH)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)
+OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)$(if $(GUI_CORE_LTO),-lto)-$(PORTABLE_MARCH)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)$(if $(BIG),-big)
 else
-OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)
+OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)$(if $(BIG),-big)
 endif
 # magpie_tui keys its objects the same way, by its own flavor (see its flags
 # below): debug, release, or pgo, the release compiled against its profile.
@@ -118,11 +126,11 @@ TUI_FLAVOR := pgo
 else
 TUI_FLAVOR := release
 endif
-TUI_OBJ_DIR := $(OBJ_ROOT)/tui-$(TUI_FLAVOR)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)
+TUI_OBJ_DIR := $(OBJ_ROOT)/tui-$(TUI_FLAVOR)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)$(if $(BIG),-big)
 
 # Profile-guided optimization data. The default lives below OBJ_ROOT so it is
 # ignored by git and removed by `make clean` with the other build artifacts.
-PGO_DIR ?= $(OBJ_ROOT)/pgo-data
+PGO_DIR ?= $(OBJ_ROOT)/pgo-data$(BIG_SUFFIX)
 PGO_RAW_DIR ?= $(PGO_DIR)/raw
 PGO_PROFILE ?= $(abspath $(PGO_DIR)/magpie.profdata)
 # PGO needs clang's instrumentation and llvm-profdata. Distros often install
@@ -343,9 +351,9 @@ CFLAGS += -DMAGPIE_BUILD_TARGET=\"$(BUILD_TARGET)\"
 # a header recompiles exactly the .c files that include it -- no `make clean`.
 DEPFLAGS := -MMD -MP
 
-CFLAGS += -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE)
+CFLAGS += $(SIZE_DEFINES)
 ifeq ($(BUILD),pgo_use)
-CMD_CFLAGS := $(cflags.no_pgo_release) -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE)
+CMD_CFLAGS := $(cflags.no_pgo_release) $(SIZE_DEFINES)
 else
 CMD_CFLAGS := $(CFLAGS)
 endif
@@ -486,9 +494,9 @@ ifneq ($(TUI_FLAVOR),debug)
     TUI_ALIGN_LDFLAGS := $(align_ldflags)
 endif
 
-TUI_ENGINE_CFLAGS := $(TUI_OPT) $(TUI_LTO) -march=native -g $(TUI_NDEBUG) -Wall -Wno-trigraphs -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE) $(TUI_ALIGN_CFLAGS) $(TUI_SAN) -MMD -MP
+TUI_ENGINE_CFLAGS := $(TUI_OPT) $(TUI_LTO) -march=native -g $(TUI_NDEBUG) -Wall -Wno-trigraphs $(SIZE_DEFINES) $(TUI_ALIGN_CFLAGS) $(TUI_SAN) -MMD -MP
 TUI_ENGINE_CFLAGS += $(BELIEF_BLAS_CFLAGS)
-TUI_CFLAGS := $(TUI_OPT) $(TUI_LTO) -march=native -g $(TUI_NDEBUG) -Wall -Wno-trigraphs -Wextra -Wshadow -Wstrict-prototypes -Werror -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE) $(TUI_ALIGN_CFLAGS) $(TUI_SAN) -MMD -MP
+TUI_CFLAGS := $(TUI_OPT) $(TUI_LTO) -march=native -g $(TUI_NDEBUG) -Wall -Wno-trigraphs -Wextra -Wshadow -Wstrict-prototypes -Werror $(SIZE_DEFINES) $(TUI_ALIGN_CFLAGS) $(TUI_SAN) -MMD -MP
 # The link's align-all-functions is for functions made at an LTO link.
 # Without LTO (TUI_LTO=), -falign-functions aligns every function, and
 # GNU ld rejects the -plugin-opt form with no LTO plugin loaded.
@@ -573,11 +581,17 @@ endif
 examples: libmagpie
 	$(CC) -O2 -Wall -Werror examples/generate_moves.c -L$(BIN_DIR) -lmagpie $(EXAMPLE_RPATH) -o $(BIN_DIR)/generate_moves
 
+# Optimized big builds for both boards: bin/magpie_big and bin/magpie_big21.
+.PHONY: big
+big:
+	$(MAKE) magpie BIG=1 BUILD=no_pgo_release BOARD_DIM=15
+	$(MAKE) magpie BIG=1 BUILD=no_pgo_release BOARD_DIM=21
+
 magpie: $(OBJ_SRC) $(OBJ_CMD) $(RES_OBJ) | $(BIN_DIR)
-	$(CC) $(LDFLAGS) $(LFLAGS) $^ $(LDLIBS) -o $(BIN_DIR)/$@$(EXE)
+	$(CC) $(LDFLAGS) $(LFLAGS) $^ $(LDLIBS) -o $(BIN_DIR)/$@$(BIG_SUFFIX)$(EXE)
 
 magpie_test: $(OBJ_SRC) $(OBJ_TEST) $(RES_OBJ) | $(BIN_DIR)
-	$(CC) $(LDFLAGS) $(LFLAGS) $^ $(LDLIBS) -o $(BIN_DIR)/$@$(EXE)
+	$(CC) $(LDFLAGS) $(LFLAGS) $^ $(LDLIBS) -o $(BIN_DIR)/$@$(BIG_SUFFIX)$(EXE)
 
 $(RES_OBJ): windows/magpie.rc windows/magpie.manifest windows/magpie.ico $(SRC_DIR)/impl/config.c | $(OBJ_DIR)
 	$(WINDRES) -I windows -DMAGPIE_VERSION_TEXT=$(MAGPIE_VERSION) -DMAGPIE_VERSION_COMMAS=$(MAGPIE_VERSION_COMMAS) $< -o $@
@@ -597,7 +611,7 @@ else ifeq ($(strip $(FREETYPE_CFLAGS)),)
 	@echo "magpie_tui: freetype not found. Install via 'brew install freetype' (macOS) or 'apt install libfreetype-dev' (Debian/Ubuntu)."
 	@exit 1
 else
-	$(CC) $(TUI_LDFLAGS) $^ $(LDLIBS) $(NOTCURSES_LDLIBS) $(FREETYPE_LDLIBS) -lz -o $(BIN_DIR)/$@
+	$(CC) $(TUI_LDFLAGS) $^ $(LDLIBS) $(NOTCURSES_LDLIBS) $(FREETYPE_LDLIBS) -lz -o $(BIN_DIR)/$@$(BIG_SUFFIX)
 endif
 endif
 
@@ -707,7 +721,7 @@ endif
 
 # Optimized test builds keep assertions enabled.
 $(OBJ_DIR)/$(TEST_DIR)/%.o: $(TEST_DIR)/%.c | $(OBJ_DIR) $(OBJ_DIR)/$(TEST_DIR) $(TEST_OBJ_SUBDIRS)
-	$(CC) $(if $(filter no_pgo_release portable_release bai_stats pgo_generate pgo_use,$(BUILD)),${cflags.test_$(BUILD)},$(CFLAGS)) $(DEPFLAGS) -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE) -c $< -o $@
+	$(CC) $(if $(filter no_pgo_release portable_release bai_stats pgo_generate pgo_use,$(BUILD)),${cflags.test_$(BUILD)},$(CFLAGS)) $(DEPFLAGS) $(SIZE_DEFINES) -c $< -o $@
 
 $(BIN_DIR) $(OBJ_DIR) $(OBJ_DIR)/$(SRC_DIR) $(OBJ_DIR)/$(CMD_DIR) $(OBJ_DIR)/$(TEST_DIR) $(OBJ_DIR)/$(TOOLS_DIR) $(TUI_OBJ_DIR) $(TUI_OBJ_DIR)/$(SRC_DIR) $(TUI_OBJ_DIR)/$(TUI_DIR) $(SRC_OBJ_SUBDIRS) $(TUI_SRC_OBJ_SUBDIRS) $(TEST_OBJ_SUBDIRS):
 	mkdir -p $@

@@ -3,11 +3,14 @@
 #include "../src/compat/cpthread.h"
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
+#include "../src/def/config_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
+#include "../src/ent/board.h"
 #include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -52,6 +55,8 @@ enum {
   FIXED_DEPTH_THREADS = 4,
   // The ranked moves test_fixed_depth_stepping asks a multi-PV solve for.
   FIXED_DEPTH_TOP_K = 3,
+  // test_threaded_root_values: one solve on one thread, the rest on four.
+  THREADED_ROOT_VALUE_SOLVES = 11,
   // Far longer than the solve of test_timed_solve_depths takes.
   TIMED_DEPTHS_SECONDS = 3600,
   // test_keep_one_tile_bound: deep enough to solve both positions to the end
@@ -1969,7 +1974,11 @@ void test_via_mover_bingo_one_ply(void) {
   assert(error_stack_is_empty(error_stack));
 
   const PVLine *pv = endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
-  assert(pv->score == 181); // mover plays DISCO(U)nT going out, value +181
+  // The mover plays DISCO(U)nT going out, worth 181 with the bonus for playing
+  // a rack of 7.
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  const int bonus = RACK_SIZE == DEFAULT_RACK_SIZE ? DEFAULT_BINGO_BONUS : 0;
+  assert(pv->score == 131 + bonus);
   assert(!small_move_is_pass(&pv->moves[0]));
 
   endgame_ctx_destroy(ctx);
@@ -2725,6 +2734,47 @@ static void test_root_pvs_actual_pass(void) {
   config_destroy(config);
 }
 
+// A root move's value must be exact whatever the thread count. Threads shared
+// an outer window around the best value, which left a worse move with only a
+// bound: this pass came out as -6.
+static void test_threaded_root_values(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp J6DENCH3/E8U5/R3B4R5/BRAVI2PUDDING1/OE2O4I5/AN2l1C2E5/"
+              "1D2O1O1AR5/1ZO1G1QIS6/GIF1YOU1T6/AN3XI1E6/LAT1WO2R6/"
+              "L1O4NIEVEFUL/AWK5A6/NYE2PEASAnT3/TERMLIES7 HIMT/EST 480/526 0");
+  Move pass_move;
+  move_set_as_pass(&pass_move);
+  EndgameArgs args = {
+      .game = config_get_game(config),
+      .thread_control = config_get_thread_control(config),
+      .plies = MAX_SEARCH_DEPTH,
+      .tt_fraction_of_mem = 0.0001,
+      .initial_small_move_arena_size = DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE,
+      .num_top_moves = 1,
+      .use_heuristics = true,
+      .forced_pass_bypass = true,
+      .seed = 42,
+      .actual_move = &pass_move,
+  };
+  EndgameResults *results = endgame_results_create();
+  ErrorStack *error_stack = error_stack_create();
+  // Whether the threads hit the fault varied, so they solve it several times.
+  for (int solve_idx = 0; solve_idx < THREADED_ROOT_VALUE_SOLVES; solve_idx++) {
+    args.num_threads = solve_idx == 0 ? 1 : 4;
+    EndgameCtx *ctx = NULL;
+    endgame_solve(&ctx, &args, results, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    assert(endgame_results_get_value(results, ENDGAME_RESULT_BEST) == 32);
+    assert(endgame_results_get_actual_move_found(results));
+    assert(endgame_results_get_value(results, ENDGAME_RESULT_ACTUAL) == -41);
+    endgame_ctx_destroy(ctx);
+  }
+  error_stack_destroy(error_stack);
+  endgame_results_destroy(results);
+  config_destroy(config);
+}
+
 typedef struct StopAfterDepth {
   ThreadControl *thread_control;
   int depth;
@@ -2745,6 +2795,22 @@ static void stop_after_depth_callback(int depth, int32_t value,
     thread_control_set_status(stop->thread_control,
                               THREAD_CONTROL_STATUS_USER_INTERRUPT);
   }
+}
+
+// Whether the line's first move is the one written "15A TOR(E)". Unlike its
+// tiny_move code, that is the same at every RACK_SIZE.
+static bool pvline_starts_with(const PVLine *pv, const Game *game,
+                               const char *expected_move) {
+  const Board *board = game_get_board(game);
+  Move move;
+  small_move_to_move(&move, &pv->moves[0], board);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_move(sb, board, &move, game_get_ld(game),
+                          /*add_score=*/false);
+  const bool is_expected =
+      strings_equal(string_builder_peek(sb), expected_move);
+  string_builder_destroy(sb);
+  return is_expected;
 }
 
 // A time-limited solve requests MAX_SEARCH_DEPTH plies and lets the clock stop
@@ -2792,11 +2858,10 @@ static void test_time_limited_leaf_playout(void) {
 
   const PVLine *pv = endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
   assert(pv->num_moves >= 1);
-  // The three moves worth +21, by tiny_move code: 15A TOR(E), J9 TIRO and
-  // 15A ROT(E). The capped playout chose G5 R(AZO)O, worth -7.
-  const uint64_t chosen = pv->moves[0].tiny_move;
-  assert(chosen == 78337016704ULL || chosen == 4201102967315ULL ||
-         chosen == 86924854144ULL);
+  // The three moves worth +21. The capped playout chose G5 R(AZO)O, worth -7.
+  assert(pvline_starts_with(pv, game, "15A TOR(E)") ||
+         pvline_starts_with(pv, game, "J9 TIRO") ||
+         pvline_starts_with(pv, game, "15A ROT(E)"));
 
   endgame_ctx_destroy(endgame_ctx);
   endgame_results_destroy(results);
@@ -2851,8 +2916,7 @@ static void test_stuck_depth_one_leaf_playout(void) {
 
   const PVLine *pv = endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
   assert(pv->num_moves >= 1);
-  // 12M (D)R(Y), by tiny_move code.
-  assert(pv->moves[0].tiny_move == 18875096ULL);
+  assert(pvline_starts_with(pv, game, "12M (D)R(Y)"));
 
   endgame_ctx_destroy(endgame_ctx);
   endgame_results_destroy(results);
@@ -3169,6 +3233,7 @@ void test_endgame(void) {
   test_endgame_played_move();
   test_endgame_only_moves();
   test_root_pvs_actual_pass();
+  test_threaded_root_values();
   test_before_search_callback();
   test_single_pv_display();
   test_ctx_reuse();

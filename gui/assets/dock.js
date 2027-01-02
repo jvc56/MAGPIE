@@ -522,8 +522,9 @@ function installDock(report) {
     if (!dragged) return false;
     const grow = parseFloat(getComputedStyle(rack).getPropertyValue("--rack-grow")) || 1;
     const most = 120 * grow;
-    const oneRow = Math.min(Math.max(44, (room - 24) / 16), most);
-    const twoRows = Math.min(Math.max(30, (room - 24) / 12.3), most);
+    const given = (name, usual) => parseFloat(getComputedStyle(rack).getPropertyValue(name)) || usual;
+    const oneRow = Math.min(Math.max(given("--rack-least", 44), (room - 24) / given("--rack-one-row", 16)), most);
+    const twoRows = Math.min(Math.max(given("--rack-two-least", 30), (room - 24) / given("--rack-two-rows", 12.3)), most);
     // The panel's own height around the rack (its border).
     const chrome = rackPanel.offsetHeight - rack.offsetHeight;
     return twoRows > oneRow && dragged - chrome >= twoRows * 2.09 + 20;

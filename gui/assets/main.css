@@ -2453,6 +2453,10 @@ body.dock-moving * {
   min-height: 30px;
 }
 
+.picked-bar button[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
 button.quiet {
   background: transparent;
   border-color: transparent;
@@ -2500,6 +2504,29 @@ button.value-chip:hover {
   color: var(--text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.chip-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.chip-step {
+  width: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.chip-step:hover:not(:disabled) {
+  border-color: var(--accent);
 }
 
 .value-chip.editing {
@@ -3153,12 +3180,12 @@ tbody tr.played td:first-child {
 }
 
 .rack-row {
-  --rack-tile: calc(clamp(30px, min((100cqw - 24px) / 12.3, (100cqh - 20px) / 2.09), var(--rack-most)) * var(--rack-scale, 1));
+  --rack-tile: calc(clamp(var(--rack-two-least, 30px), min((100cqw - 24px) / var(--rack-two-rows, 12.3), (100cqh - 20px) / 2.09), var(--rack-most)) * var(--rack-scale, 1));
 }
 
 @container (min-width: 700px) {
   .rack-panel:not([data-rows="2"]) .rack-row {
-    --rack-tile: calc(clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), var(--rack-most)) * var(--rack-scale, 1));
+    --rack-tile: calc(clamp(var(--rack-least, 44px), min((100cqw - 24px) / var(--rack-one-row, 16), 100cqh - 20px), var(--rack-most)) * var(--rack-scale, 1));
   }
 }
 
@@ -3170,6 +3197,25 @@ tbody tr.played td:first-child {
   align-items: center;
   gap: calc(var(--rack-tile) * 0.18);
   padding: 4px 8px;
+}
+
+/* With a Challenge button, the row is a button and its gap longer: how many
+   tiles wide it is in one row and in two, the least a tile is in each, and
+   its buttons on a phone. */
+.rack-panel.has-challenge {
+  --rack-one-row: 17.1;
+  --rack-two-rows: 13.4;
+  --rack-least: 39px;
+  --rack-two-least: 27px;
+  --rack-buttons: 9;
+  --rack-right: 5fr;
+}
+
+.rack-row .icon-button.challenge {
+  font-size: calc(var(--rack-tile) * 0.36);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .rack-row .nav-bar {
@@ -4225,11 +4271,13 @@ button.bonus-badge.removable:hover {
   color: #ffffff;
 }
 
-.challenge-action.undo {
+.challenge-action.undo,
+.challenge-action.overtime {
   border-color: var(--border-strong);
 }
 
-.challenge-action.undo:hover:not(:disabled) {
+.challenge-action.undo:hover:not(:disabled),
+.challenge-action.overtime:hover:not(:disabled) {
   background: var(--bg-hover, var(--border));
   color: var(--text);
 }
@@ -4717,8 +4765,8 @@ table.shortcuts td:first-child {
   .rack-panel .rack-row,
   .rack-panel[data-rows="2"] .rack-row {
     --rack-tile: calc(min((100cqw - 18px) / 7.84, 64px));
-    --rack-button: min(44px, (100cqw - 16px) / 8 - 5px);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    --rack-button: min(44px, (100cqw - 16px) / var(--rack-buttons, 8) - 5px);
+    grid-template-columns: minmax(0, 4fr) minmax(0, var(--rack-right, 4fr));
     grid-template-rows: auto auto;
     align-content: center;
     gap: 10px 5px;
@@ -4728,7 +4776,7 @@ table.shortcuts td:first-child {
   .rack-panel[data-rows="2"] .rack-row .rack-bar {
     grid-column: 1 / -1;
     grid-row: 1 / -1;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 4fr) minmax(0, var(--rack-right, 4fr));
     grid-template-rows: subgrid;
     gap: 10px 5px;
   }
@@ -6569,6 +6617,13 @@ table.choices:focus {
 
 .square .letter {
   position: relative;
+}
+
+/* A heated square's share, in place of its label. */
+.square .heat-percent {
+  font-size: max(7px, 2cqi);
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .book-import {

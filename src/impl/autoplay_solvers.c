@@ -106,7 +106,11 @@ bool autoplay_solver_applies(const AutoplaySolverSettings *settings,
     return false;
   }
   const int bag = bag_get_letters(game_get_bag(game));
-  return bag == 0 || autoplay_solver_settings_runs_peg(settings, bag);
+  // Where a solver does not support the racks, the player chooses as it does
+  // the rest of the game.
+  return bag == 0 ? endgame_supports_racks(game)
+                  : peg_supports_rack_size() &&
+                        autoplay_solver_settings_runs_peg(settings, bag);
 }
 
 uint64_t autoplay_solver_seed(uint64_t game_seed, int turn_number,

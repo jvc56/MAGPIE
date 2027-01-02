@@ -5254,6 +5254,8 @@ static bool peg_bag_weights_create(const PegArgs *args, const uint8_t *unseen,
 
 // ----- public entry --------------------------------------------------------
 
+bool peg_supports_rack_size(void) { return RACK_SIZE <= PEG_MAX_RACK_SIZE; }
+
 void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   memset(out, 0, sizeof(*out));
   out->last_completed_stage = -1;
@@ -5272,6 +5274,17 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   const Game *game = args->game;
   const int mover_idx = game_get_player_on_turn_index(game);
   const int bag_size = peg_compute_bag_size(game);
+  // cppcheck-suppress knownConditionTrueFalse
+  if (!peg_supports_rack_size()) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED,
+        get_formatted_string("PEG supports rack sizes of up to %d tiles, but "
+                             "this build's is %d",
+                             PEG_MAX_RACK_SIZE, RACK_SIZE));
+    peg_poll_finish(args->poll,
+                    false); // so a waiting poller's read loop terminates
+    return;
+  }
   if (bag_size < PEG_MIN_BAG || bag_size > PEG_MAX_BAG) {
     // Above PEG_MAX_BAG is still solvable as long as every move under
     // consideration leaves at most PEG_MAX_BAG tiles in the bag: then each

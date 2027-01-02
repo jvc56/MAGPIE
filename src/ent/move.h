@@ -4,11 +4,13 @@
 #include "../def/board_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/move_defs.h"
+#include "../def/rack_defs.h"
 #include "../ent/equity.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/rack.h"
 #include "../util/io_util.h"
 #include "board.h"
+#include <assert.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -35,12 +37,13 @@ typedef struct Move {
 } Move;
 
 // SmallMove is a compact 128-bit move representation used by the endgame
-// solver. It encodes up to 7 tiles in 64 bits and each start coordinate in 5
-// bits, so it only supports RACK_SIZE <= 7 and BOARD_DIM <= 32. For larger
-// rack sizes or board dimensions, the endgame solver would need a different
-// move encoding.
+// solver. It encodes a play of a whole rack in 64 bits, with each start
+// coordinate in 5 bits, so it only supports BOARD_DIM <= 32. Seven tiles leave
+// room for any alphabet. With a RACK_SIZE of 8 a second schema, below the
+// first, holds eight tiles of an alphabet of up to SMALL_MOVE_MAX_LETTER
+// letters (see endgame_supports_racks).
 typedef struct SmallMove {
-  // tiny_move 64-bit schema:
+  // tiny_move 64-bit schema, for a RACK_SIZE of up to 7:
   // From left to right, (63 to 0):
   // - 1 bit (I) indicating whether this is an invalid SmallMove. If it is 1,
   // this is not a valid move.
@@ -67,6 +70,19 @@ typedef struct SmallMove {
   // 7    3
   // xxxx xxxx
   // RRCC CCCV
+  //
+  // tiny_move 64-bit schema, for a RACK_SIZE of 8:
+  // - 1 bit (I) indicating whether this is an invalid SmallMove.
+  // - 40 bits (8 groups of 5 bits), a letter less one for each tile, in the
+  // same order. Letter 1 and no tile are both 0, so the tiles are counted.
+  // - 4 bits (N) for the number of tiles, 1 to 8. A pass is still the only move
+  // whose entire value is 0.
+  // - 8 bit flags for the blanks.
+  // - 5 bits for row, 5 bits for column and 1 bit for horiz/vert, where they
+  // are above. No bit is left for exchanges.
+  // 63   59   55   51   47   43   39   35   31   27   23   19   15   11
+  //  xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx
+  //  I888 8877 7776 6666 5555 5444 4433 3332 2222 1111 1NNN NBBB BBBB BRRR
   uint64_t tiny_move;
   struct {
     uint16_t score;
@@ -84,15 +100,34 @@ typedef struct SmallMove {
 // a decoder iterates slots rather than rack positions. Decode through the
 // accessors rather than shifting tiny_move directly.
 enum {
+#if RACK_SIZE <= 7
   SMALL_MOVE_MAX_TILES = 7,
   SMALL_MOVE_TILES_SHIFT = 20,
   SMALL_MOVE_TILE_BITS = 6,
   SMALL_MOVE_TILE_MASK = 63,
+  // The largest machine letter a tile's bits hold.
+  SMALL_MOVE_MAX_LETTER = SMALL_MOVE_TILE_MASK,
   SMALL_MOVE_BLANKS_SHIFT = 12,
+#else
+  SMALL_MOVE_MAX_TILES = 8,
+  SMALL_MOVE_TILES_SHIFT = 23,
+  SMALL_MOVE_TILE_BITS = 5,
+  SMALL_MOVE_TILE_MASK = 31,
+  // A tile's bits hold its letter less one.
+  SMALL_MOVE_MAX_LETTER = SMALL_MOVE_TILE_MASK + 1,
+  SMALL_MOVE_COUNT_SHIFT = 19,
+  SMALL_MOVE_COUNT_MASK = 15,
+  SMALL_MOVE_BLANKS_SHIFT = 11,
+#endif
   SMALL_MOVE_ROW_SHIFT = 6,
   SMALL_MOVE_COL_SHIFT = 1,
   SMALL_MOVE_COORD_MASK = 31,
 };
+
+static_assert(RACK_SIZE <= SMALL_MOVE_MAX_TILES,
+              "a small move holds every tile of a rack");
+static_assert(BOARD_DIM <= SMALL_MOVE_COORD_MASK + 1,
+              "a small move holds every row and column");
 
 typedef struct MoveList {
   int count;
@@ -295,12 +330,36 @@ static inline void small_move_set_as_pass(SmallMove *move) {
   move->tiny_move = 0;
 }
 
+// The tiny_move bits of a placed tile in the slot whose bits start at
+// `tile_shift`; `letter` is unblanked. Nothing for PLAYED_THROUGH_MARKER.
+static inline uint64_t small_move_tile_bits(MachineLetter letter,
+                                            int tile_shift) {
+#if RACK_SIZE <= 7
+  return (uint64_t)letter << tile_shift;
+#else
+  assert(letter <= SMALL_MOVE_MAX_LETTER);
+  const int placed = letter != PLAYED_THROUGH_MARKER;
+  return (uint64_t)(letter - placed) << tile_shift;
+#endif
+}
+
+// The tiny_move bits that say how many tiles a play places, which only the
+// eight-tile schema has.
+static inline uint64_t small_move_count_bits(int tiles_played) {
+#if RACK_SIZE <= 7
+  (void)tiles_played;
+  return 0;
+#else
+  return (uint64_t)tiles_played << SMALL_MOVE_COUNT_SHIFT;
+#endif
+}
+
 static inline void
 small_move_set_all(SmallMove *move, const MachineLetter strip[], int leftstrip,
                    int rightstrip, Equity score, int row_start, int col_start,
                    int tiles_played, bool dir_is_vertical,
                    game_event_t move_type) {
-
+  assert(tiles_played <= SMALL_MOVE_MAX_TILES);
   int play_length;
   if (move_type == GAME_EVENT_EXCHANGE) {
     play_length = tiles_played;
@@ -327,7 +386,8 @@ small_move_set_all(SmallMove *move, const MachineLetter strip[], int leftstrip,
   for (int i = 0; i < play_length; i++) {
     const MachineLetter ml = strip[leftstrip + i];
     const int placed = ml != PLAYED_THROUGH_MARKER;
-    move_code |= (uint64_t)get_unblanked_machine_letter(ml) << tile_shift;
+    move_code |=
+        small_move_tile_bits(get_unblanked_machine_letter(ml), tile_shift);
     blanks_mask |= (int)get_is_blanked(ml) << tiles_packed;
     tiles_packed += placed;
     tile_shift += SMALL_MOVE_TILE_BITS * placed;
@@ -342,6 +402,7 @@ small_move_set_all(SmallMove *move, const MachineLetter strip[], int leftstrip,
   move_code |= (col_start << SMALL_MOVE_COL_SHIFT);
   move_code |= (row_start << SMALL_MOVE_ROW_SHIFT);
   move_code |= (blanks_mask << SMALL_MOVE_BLANKS_SHIFT);
+  move_code |= small_move_count_bits(tiles_packed);
 
   move->tiny_move = move_code;
 }
@@ -871,9 +932,21 @@ static inline uint16_t small_move_get_score(const SmallMove *sm) {
 // not fill, so a decoder can stop at the first empty slot.
 static inline MachineLetter small_move_get_tile(const SmallMove *sm,
                                                 int tile_idx) {
+#if RACK_SIZE <= 7
   return (MachineLetter)((sm->tiny_move >> (SMALL_MOVE_TILES_SHIFT +
                                             SMALL_MOVE_TILE_BITS * tile_idx)) &
                          SMALL_MOVE_TILE_MASK);
+#else
+  const int tile_count =
+      (int)((sm->tiny_move >> SMALL_MOVE_COUNT_SHIFT) & SMALL_MOVE_COUNT_MASK);
+  if (tile_idx >= tile_count) {
+    return 0;
+  }
+  return (MachineLetter)(((sm->tiny_move >> (SMALL_MOVE_TILES_SHIFT +
+                                             SMALL_MOVE_TILE_BITS * tile_idx)) &
+                          SMALL_MOVE_TILE_MASK) +
+                         1);
+#endif
 }
 
 // Whether the tile in slot `tile_idx` was played from the blank.

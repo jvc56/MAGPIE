@@ -78,6 +78,11 @@ builds a MAGPIE that only accepts 21x21 layouts, such as `standard21`, which
 the data set's `_super21` leaves are made for. Wordmaps are not built for
 21x21 boards.
 
+`RACK_SIZE` can be 2 to 8. A play of `RACK_SIZE` tiles earns the bingo bonus, so
+in a build with 8 a play of 7 does not. With a `RACK_SIZE` of 8 the pre-endgame
+solver refuses every position, and the endgame solver refuses alphabets of more
+than 32 letters. Every alphabet in the data set fits.
+
 ## Portable builds
 
 ```
