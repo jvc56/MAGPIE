@@ -34,8 +34,9 @@ typedef struct PVLine {
   int32_t score;
   int num_moves;
   // Number of moves from exact search. The rest are a greedy playout past the
-  // search depth, or moves read from the transposition table where a time
-  // limit or interrupt left the line unsearched.
+  // search depth, moves read from the transposition table where a time limit or
+  // interrupt left the line unsearched, or, in the best line as the search of
+  // several threads leaves it, moves that are not proven to be the best.
   int negamax_depth;
 } PVLine;
 

@@ -85,14 +85,6 @@ enum {
   // The plies left that brute_best_case's entries carry, no real depth.
   BRUTE_BEST_CASE_DEPTH = 1000,
   BRUTE_INFINITY = 1 << 29,
-  // With several threads the solver's value and first move are right, but now
-  // and then the line it gives after that move holds one that throws points
-  // away, so that the line falls short of its value: about once in 40 solves of
-  // turn=1,cgp=15/15/15/15/15/15/15/7RUGBY3/15/15/15/15/15/15/15 CCEGMMS/Z
-  // 400/400 0. WRONG_LINES_SPARE of a group's lines from such solves may, and
-  // one more in WRONG_LINE_RARITY.
-  WRONG_LINES_SPARE = 3,
-  WRONG_LINE_RARITY = 200,
   // The tiles of both racks and as many held back from the game, or one more.
   MAX_UNSEEN_TILES = 4 * RACK_SIZE + 1,
   // The nodes to spend on a search with neither the memo nor alpha-beta.
@@ -147,6 +139,14 @@ enum {
   NUM_OPENING_PAIRS = 8,
   RACK_TEST_THREADS = 3,
   RACK_TEST_RANKED_MOVES = 4,
+  // The solves with marked nodes of each of CONTENDED_POSITIONS, and the
+  // percentage of nodes marked. Of such solves of the first position one in 20
+  // showed a wrong line before the lines were mended, so that 100 would miss it
+  // once in 170 runs. As many solves of each have a time limit, far longer than
+  // they take.
+  CONTENDED_SOLVES = 100,
+  CONTENDED_NODES_PERCENT = 25,
+  CONTENDED_TIME_LIMIT_SECONDS = 1000,
   // 2^18 entries of 16 bytes, and 2^6.
   RACK_TEST_TABLE_POWER = 18,
   RACK_TEST_TINY_TABLE_POWER = 6,
@@ -584,17 +584,6 @@ typedef struct Solution {
   int num_stuck[2];
 } Solution;
 
-// How often something the solver is known to get wrong was checked, how often
-// it was wrong, and the first time.
-typedef struct KnownFault {
-  int checked;
-  int wrong;
-  RackTestPosition first_position;
-  const char *first_what;
-  int first_expected;
-  int first_actual;
-} KnownFault;
-
 // Counts over the positions of one group, for its report.
 typedef struct GroupTotals {
   int positions;
@@ -612,8 +601,8 @@ typedef struct GroupTotals {
   int compared_whole_racks;
   // Root moves whose own value was asked for.
   int played_moves;
-  // Lines of solves with several threads, which can fall short of their value.
-  KnownFault lines;
+  // Lines played out of solves with several threads.
+  int thread_lines;
   // Lists of several moves ranked that were checked for better ones left out.
   int ranked_lists;
   // Positions with a stuck tile, and with one on each side.
@@ -683,6 +672,12 @@ typedef struct RackTest {
   int node_limit;
   GroupTotals totals;
   int next_variant;
+  // Whether nodes are marked as being searched before a solve with several
+  // threads (see mark_busy_nodes).
+  bool marks_busy_nodes;
+  // The time limit of each solve, or 0 for none. A solve with one goes through
+  // the depths in other steps.
+  int time_limit_seconds;
   // Positions whose best line places a letter past LAST_ENGLISH_LETTER.
   int num_late_letter_lines;
   int num_validated_plays;
@@ -1115,37 +1110,6 @@ static void count_position(RackTest *test, const Game *game,
   }
 }
 
-// Notes one check of something the solver can get wrong, and whether it did.
-static void count_known_fault(KnownFault *fault,
-                              const RackTestPosition *position,
-                              const char *what, int expected, int actual) {
-  fault->checked++;
-  if (expected == actual) {
-    return;
-  }
-  if (fault->wrong == 0) {
-    fault->first_position = *position;
-    fault->first_what = what;
-    fault->first_expected = expected;
-    fault->first_actual = actual;
-  }
-  fault->wrong++;
-}
-
-// Fails with the first of them if more were wrong than `spare` and one in
-// `rarity`.
-static void check_known_fault(const RackTest *test, const KnownFault *fault,
-                              const char *name, int spare, int rarity) {
-  const int allowed = spare + fault->checked / rarity;
-  if (fault->wrong > allowed) {
-    printf("endgamerack: %d of %d %s were wrong, more than the %d allowed; the "
-           "first is:\n",
-           fault->wrong, fault->checked, name, allowed);
-    report_failed_position(test, &fault->first_position, fault->first_what,
-                           fault->first_expected, fault->first_actual);
-  }
-}
-
 // Prints the group's counts, of which a full rack must be in at least
 // `min_full_racks` positions.
 static void report_group(RackTest *test, const char *name, int min_full_racks) {
@@ -1164,10 +1128,9 @@ static void report_group(RackTest *test, const char *name, int min_full_racks) {
       "%d, with up to %d one-tile turns in a row\n",
       name, RACK_SIZE, totals->full_racks, totals->full_racks_against_stuck,
       totals->longest_run_against_stuck);
-  printf("endgamerack %s: %d lines of several threads played out, %d fell "
-         "short of their value; %d lists of ranked moves with no better one "
-         "left out; %d played moves valued\n",
-         name, totals->lines.checked, totals->lines.wrong, totals->ranked_lists,
+  printf("endgamerack %s: %d lines of several threads played out; %d lists of "
+         "ranked moves with no better one left out; %d played moves valued\n",
+         name, totals->thread_lines, totals->ranked_lists,
          totals->played_moves);
   printf("endgamerack %s: %d plays the same with a wordmap, %d of them of %d "
          "tiles\n",
@@ -1179,8 +1142,6 @@ static void report_group(RackTest *test, const char *name, int min_full_racks) {
   assert(totals->full_racks >= min_full_racks);
   assert(totals->unfinished_checks <=
          UNFINISHED_CHECKS_SPARE + totals->positions / UNFINISHED_CHECK_RARITY);
-  check_known_fault(test, &totals->lines, "lines", WRONG_LINES_SPARE,
-                    WRONG_LINE_RARITY);
   memset(&test->totals, 0, sizeof(test->totals));
   memset(&test->kinds, 0, sizeof(test->kinds));
 }
@@ -1294,6 +1255,17 @@ static bool variant_ranks_moves(solver_variant_t variant) {
          variant == SOLVER_VARIANT_THREADS_MULTI_PV;
 }
 
+// Marks some of the nodes, at random, as being searched by another thread, for
+// the whole of a solve. Threads put off the moves that lead to those, as they
+// do when they meet in the tree, which in a short solve they seldom do.
+static void mark_busy_nodes(RackTest *test, TranspositionTable *table) {
+  for (uint64_t node = 0; node < NPROC_SIZE; node++) {
+    if (random_below(test, 100) < CONTENDED_NODES_PERCENT) {
+      transposition_table_enter_node(table, node);
+    }
+  }
+}
+
 // The arguments of the endgame command, but for the variant's difference.
 static void fill_solver_args(RackTest *test, const Game *game, int plies,
                              solver_variant_t variant, EndgameArgs *args) {
@@ -1307,6 +1279,9 @@ static void fill_solver_args(RackTest *test, const Game *game, int plies,
   }
   if (table != NULL && table != test->kept_table) {
     transposition_table_reset(table);
+    if (test->marks_busy_nodes && variant_has_threads(variant)) {
+      mark_busy_nodes(test, table);
+    }
   }
   endgame_args_fill(
       config_get_thread_control(test->config), game, /*tt_fraction_of_mem=*/0,
@@ -1322,7 +1297,8 @@ static void fill_solver_args(RackTest *test, const Game *game, int plies,
       /*forced_pass_bypass=*/variant != SOLVER_VARIANT_NO_PASS_BYPASS,
       /*incremental_movegen=*/variant != SOLVER_VARIANT_NO_INCREMENTAL_MOVEGEN,
       /*disable_best_reply_shortcuts=*/variant == SOLVER_VARIANT_NO_SHORTCUTS,
-      /*enable_pv_display=*/true, /*soft_time_limit=*/0, /*hard_time_limit=*/0,
+      /*enable_pv_display=*/true, /*soft_time_limit=*/test->time_limit_seconds,
+      /*hard_time_limit=*/test->time_limit_seconds,
       /*seed=*/1, /*skip_word_pruning=*/variant == SOLVER_VARIANT_NO_PRUNING,
       table, /*max_workers=*/0, /*first_win=*/false,
       /*first_win_fallback_moves=*/0, /*use_initial_window=*/false,
@@ -1467,26 +1443,17 @@ static void print_solver_line(RackTest *test, const RackTestPosition *position,
 }
 
 // Plays out the first `num_moves` moves of a line, which must be worth
-// `expected`. Where the solver is known to get that wrong, `fault` counts how
-// often it does, and is NULL elsewhere. Returns false if the brute force ran
-// out of room to say.
+// `expected`. Returns false if the brute force ran out of room to say.
 static bool check_line_value(RackTest *test, const RackTestPosition *position,
                              const char *what, const PVLine *pv_line,
-                             int num_moves, Equity expected,
-                             KnownFault *fault) {
+                             int num_moves, Equity expected) {
   const Equity value = play_out_line(test, position, pv_line, num_moves);
   if (test->brute->gave_up) {
     test->totals.unfinished_checks++;
     return false;
   }
-  if (fault != NULL) {
-    count_known_fault(fault, position, what, equity_to_int(expected),
-                      equity_to_int(value));
-  }
-  if (value != expected && (fault == NULL || test->group_name == NULL)) {
+  if (value != expected) {
     print_solver_line(test, position, pv_line);
-  }
-  if (value != expected && fault == NULL) {
     report_failed_position(test, position, what, equity_to_int(expected),
                            equity_to_int(value));
   }
@@ -1499,10 +1466,8 @@ static bool check_whole_line_value(RackTest *test,
                                    const char *what, const PVLine *pv_line,
                                    int num_moves, Equity expected,
                                    solver_variant_t variant) {
-  return check_line_value(test, position, what, pv_line, num_moves, expected,
-                          num_moves > 1 && variant_has_threads(variant)
-                              ? &test->totals.lines
-                              : NULL);
+  test->totals.thread_lines += num_moves > 1 && variant_has_threads(variant);
+  return check_line_value(test, position, what, pv_line, num_moves, expected);
 }
 
 // Checks that the moves ranked in the solver's results are the best there are
@@ -1599,7 +1564,7 @@ static void check_solver(RackTest *test, const Game *game,
   test->brute->node_limit = BRUTE_NODE_ROOM;
   // The first move alone, then the part of the line that the search proved.
   if (!check_line_value(test, position, "best move's value", best_line, 1,
-                        solution->value, NULL) ||
+                        solution->value) ||
       !check_whole_line_value(test, position, "best line's value", best_line,
                               best_line->negamax_depth, solution->value,
                               variant)) {
@@ -1630,13 +1595,12 @@ static void check_solver(RackTest *test, const Game *game,
           ranked_line->num_moves + 1, ranked_line->num_moves);
     }
     if (!check_line_value(test, position, "displayed move's value", ranked_line,
-                          1, ranked_value, NULL)) {
+                          1, ranked_value)) {
       return;
     }
-    // The moves below the best are solved as deep as it is, so to the end. With
-    // several threads the best line itself can be marked as proven for less.
-    if (variant == SOLVER_VARIANT_MULTI_PV && plies == MAX_SEARCH_DEPTH &&
-        rank > 0 && ranked_line->negamax_depth != ranked_line->num_moves) {
+    // Every line is solved as deep as the best, so to the end.
+    if (plies == MAX_SEARCH_DEPTH &&
+        ranked_line->negamax_depth != ranked_line->num_moves) {
       report_failed_position(test, position, "proven moves of a ranked line",
                              ranked_line->num_moves,
                              ranked_line->negamax_depth);
@@ -3847,6 +3811,52 @@ static void check_mended_positions(RackTest *test) {
   report_group(test, "mended positions", 0);
 }
 
+// Positions that solves with several threads once showed a line for, now and
+// then, with a move that throws points away. Where a stored bound says what a
+// position is worth, a worse move, of which the search only knew that it was
+// worth as much at most, took the place of the best.
+static const KnownPosition CONTENDED_POSITIONS[] = {
+    // The best move was put off because another thread was searching it. About
+    // one line in 40 was wrong.
+    {15, 7, 0, 76,
+     "15/15/15/15/15/15/15/7RUGBY3/15/15/15/15/15/15/15 CCEGMMS/Z 400/400 0"},
+    // The worse move was earlier in the order of the first moves. With a time
+    // limit half of the solves chose it, and it gives up 7 points.
+    {15, 4, 0, 51,
+     "15/15/15/15/15/15/15/4SHAKER5/15/15/15/15/15/15/15 CILW/J 400/400 1"},
+};
+
+static void check_contended_positions(RackTest *test) {
+  const int num_contended =
+      (int)(sizeof(CONTENDED_POSITIONS) / sizeof(CONTENDED_POSITIONS[0]));
+  for (int position_idx = 0; position_idx < num_contended; position_idx++) {
+    const KnownPosition *known = &CONTENDED_POSITIONS[position_idx];
+    if (known->board_dim != BOARD_DIM || known->num_tiles > RACK_SIZE) {
+      continue;
+    }
+    check_known_position(test, known, known->cgp, NUM_SOLVER_VARIANTS, 0);
+    RackTestPosition position = {.player_on_turn = known->player_on_turn};
+    (void)snprintf(position.cgp, sizeof(position.cgp), "%s", known->cgp);
+    load_position(test->game, &position);
+    Solution solution;
+    const bool finished = solve_by_brute_force(test, test->game, &solution);
+    assert(finished);
+    test->marks_busy_nodes = true;
+    for (int solve_idx = 0; solve_idx < CONTENDED_SOLVES; solve_idx++) {
+      check_solver(test, test->game, &position, &solution, MAX_SEARCH_DEPTH,
+                   SOLVER_VARIANT_THREADS);
+    }
+    test->marks_busy_nodes = false;
+    test->time_limit_seconds = CONTENDED_TIME_LIMIT_SECONDS;
+    for (int solve_idx = 0; solve_idx < CONTENDED_SOLVES; solve_idx++) {
+      check_solver(test, test->game, &position, &solution, MAX_SEARCH_DEPTH,
+                   SOLVER_VARIANT_THREADS);
+    }
+    test->time_limit_seconds = 0;
+  }
+  report_group(test, "contended positions", 0);
+}
+
 static void test_known_positions(RackTest *test) {
   const int num_known =
       (int)(sizeof(KNOWN_POSITIONS) / sizeof(KNOWN_POSITIONS[0]));
@@ -3862,6 +3872,7 @@ static void test_known_positions(RackTest *test) {
   assert(num_checked >= MIN_KNOWN_POSITIONS);
   report_group(test, "known positions", MIN_KNOWN_POSITIONS);
   check_mended_positions(test);
+  check_contended_positions(test);
 }
 
 // Prints `num_each` positions of each kind for KNOWN_POSITIONS: for each number

@@ -4537,6 +4537,8 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
   int on_turn_spread = equity_to_int(player_get_score(player_on_turn) -
                                      player_get_score(other_player));
   uint64_t tt_move = INVALID_TINY_MOVE;
+  // What the table proves its move is worth at least, if it does.
+  int32_t tt_move_bound = -LARGE_VALUE;
 
   // Nothing is ever stored for a position whose game has ended: it returns
   // its spread below.
@@ -4581,6 +4583,7 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
         }
       } else if (flag == TT_LOWER) {
         alpha = MAX(alpha, score);
+        tt_move_bound = score;
       } else if (flag == TT_UPPER) {
         beta = MIN(beta, score);
       }
@@ -4785,6 +4788,20 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
 
   int32_t best_value = -LARGE_VALUE;
   uint64_t best_tiny_move = INVALID_TINY_MOVE;
+  // Whether the best move is proven to be worth best_value. A move that fails
+  // low is only known to be worth that or less, unless it is the table's move
+  // and the table's bound says it is worth that or more. When a stored bound,
+  // here or at a node above, has put alpha at the position's value, every move
+  // fails low, and a worse one can come back with the same value as the best.
+  bool best_is_proven = false;
+  // With several threads, a PV node's negamax_depth counts only the moves that
+  // are proven, and complete_pv_line searches on from there, and the table's
+  // move takes its place from one that only ties with it (see below). One
+  // thread alone keeps the line it has, and was not seen to need either. A
+  // solve in a fixed window has no exact line to prove.
+  const bool marks_proof = pv_node && !worker->solver->first_win_optim &&
+                           !worker->solver->initial_window_optim &&
+                           worker_has_company(worker);
   if (first_reply_searched) {
     // The first reply did not cut off: it stands as the best so far, and the
     // list's copy of it is skipped below.
@@ -4792,7 +4809,9 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
     best_tiny_move = first_reply.tiny_move;
     pvline_update(pv, &child_pv, &first_reply,
                   best_value - worker->solver->initial_spread);
-    pv->negamax_depth = child_pv.negamax_depth + 1;
+    best_is_proven = best_value > alpha;
+    pv->negamax_depth =
+        marks_proof && !best_is_proven ? 0 : child_pv.negamax_depth + 1;
     alpha = MAX(alpha, best_value);
     pvline_clear(&child_pv);
   }
@@ -5031,9 +5050,12 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
       // no move has brought to alpha yet, a move that can only equal it is
       // searched: when a stored bound put alpha at the position's value, that
       // may be the move that reaches it, and the line would be left with a
-      // move worth less.
-      const int32_t skip_through =
-          (pv_node && best_value < alpha) ? alpha - 1 : alpha;
+      // move worth less. So is the table's move while the best is not proven,
+      // as it may prove what it is worth.
+      const bool equal_to_alpha_counts =
+          pv_node && (best_value < alpha || (marks_proof && !best_is_proven &&
+                                             small_move->tiny_move == tt_move));
+      const int32_t skip_through = equal_to_alpha_counts ? alpha - 1 : alpha;
       if (keep_one_active && !small_move_is_pass(small_move) &&
           small_move_get_tiles_played(small_move) == keep_one.rack_size - 1) {
         const int32_t bound =
@@ -5231,9 +5253,14 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
           if (value != ABDADA_INTERRUPTED && value != ON_EVALUATION &&
               alpha < -value && -value < beta) {
             // re-search with wider window (not exclusive since we need the
-            // value)
+            // value). It can return at once by what another thread has stored
+            // since, and then gives no line.
+            pvline_clear(&child_pv);
             value = abdada_negamax(worker, child_key, depth - 1, -beta, -alpha,
                                    &child_pv, pv_node, false, opp_stuck_frac);
+          } else if (marks_proof) {
+            // A null window bounds the move's value and proves no line.
+            child_pv.negamax_depth = 0;
           }
         }
         unplay_played_move(worker, &worker->move_undos[undo_index]);
@@ -5281,12 +5308,25 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
       const bool beats_earlier_roots =
           track_unfinished_best && root_move_completed && -value > alpha;
       root_move_completed = true;
-      if (-value > best_value) {
+      const bool is_proven =
+          -value > alpha ||
+          (-value == tt_move_bound && small_move->tiny_move == tt_move);
+      // The table's move takes its place from a move that only has the same
+      // bound. Such a move can have been searched before it: when the table's
+      // move was deferred while another thread searched it; at the root, whose
+      // moves keep the last depth's order; and when the other is a pass that
+      // answers a pass, which goes first.
+      if (-value > best_value ||
+          ((pass > 0 || marks_proof) && -value == best_value && is_proven &&
+           !best_is_proven)) {
         best_value = -value;
+        best_is_proven = is_proven;
         best_tiny_move = small_move->tiny_move;
         pvline_update(pv, &child_pv, small_move,
                       best_value - worker->solver->initial_spread);
-        pv->negamax_depth = child_pv.negamax_depth + 1;
+        pv->negamax_depth = marks_proof && !is_root && !best_is_proven
+                                ? 0
+                                : child_pv.negamax_depth + 1;
         if (beats_earlier_roots) {
           worker->unfinished_best_pv = *pv;
         }
@@ -6218,18 +6258,19 @@ static bool pv_move_is_forced_pass(const EndgameCtx *solver,
   return nplays == 1;
 }
 
-// The search's line can stop short of the depth it was solved to. A node on
-// the line whose window a transposition-table bound narrowed can take its best
-// move from a null-window probe that it does not re-search, and the probe's
-// line ends at the first node it answers from the TT. Extending such a line
-// from the TT would mark moves the search proved as unsearched. Instead,
-// searches from where the line stops with the plies that remain, and again
-// from wherever that search's line stops, so the line is searched to depth
-// plies, or to the end of the game, and never deeper. A search that is
-// interrupted, or whose value disagrees with the line's, leaves the rest of
-// the line to TT extension. A forced pass (see pv_move_is_forced_pass) spends
-// no ply here, as in the search. The worker's game must be at the root
-// position.
+// The search's line can stop short of the depth it was solved to. A node on the
+// line whose window a transposition-table bound narrowed can take its best move
+// from a null-window probe that it does not re-search, and the probe's line
+// ends at the first node it answers from the TT. With several threads such a
+// line counts only up to the last move that is proven (see best_is_proven in
+// abdada_negamax). Extending such a line from the TT would mark moves the
+// search proved as unsearched. Instead, searches from where the line stops with
+// the plies that remain, and again from wherever that search's line stops, so
+// the line is searched to depth plies, or to the end of the game, and never
+// deeper. A search that is interrupted, or whose value disagrees with the
+// line's, leaves the rest of the line to TT extension. A forced pass (see
+// pv_move_is_forced_pass) spends no ply here, as in the search. The worker's
+// game must be at the root position.
 static void complete_pv_line(const EndgameCtx *solver, EndgameCtxWorker *worker,
                              int depth, PVLine *pv) {
   if (!solver->transposition_table_optim || pv->negamax_depth == 0) {
@@ -6307,6 +6348,23 @@ static void complete_pv_line(const EndgameCtx *solver, EndgameCtxWorker *worker,
     unplay_played_move(worker, played_undos[num_played]);
   }
   worker->path_lists = path_lists;
+}
+
+// Completes the best line of a finished search, if there is time left for it
+// (see complete_pv_line). No other worker may still be searching.
+static void complete_best_line(EndgameCtx *solver, EndgameCtxWorker *worker,
+                               PVLine *best_line) {
+  if (!display_pass_begin(solver)) {
+    return;
+  }
+  complete_pv_line(
+      solver, worker,
+      endgame_results_get_depth(solver->results, ENDGAME_RESULT_BEST),
+      best_line);
+  // Publish again to include the nodes this pass searched.
+  atomic_store_explicit(&worker->published_nodes_searched,
+                        worker->local_nodes_searched, memory_order_relaxed);
+  display_pass_end(solver);
 }
 
 // Re-searches a single root move to full depth with a full (-LARGE_VALUE,
@@ -6684,6 +6742,18 @@ void endgame_solve_inline(EndgameCtx **ctx, const EndgameArgs *endgame_args,
     cpthread_join(solver->worker_ids[idx]);
     thread_control_unpark(solver->thread_control);
   }
+  // The line of a solve that was lent helpers is marked as proven only as far
+  // as it is (see best_is_proven in abdada_negamax). A caller that shows the
+  // line gets the rest searched, while the helpers still count as company.
+  if (endgame_args->enable_pv_display && total_workers > solver->threads &&
+      !solver->first_win_optim && !solver->initial_window_optim) {
+    PVLine best_line =
+        *endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
+    complete_best_line(solver, solver->workers[0], &best_line);
+    endgame_results_replace_best_pvline(
+        results, &best_line, best_line.score,
+        endgame_results_get_depth(results, ENDGAME_RESULT_BEST));
+  }
   endgame_ctx_release_lent_workers(solver);
 
   const PVLine *best_pv =
@@ -6826,17 +6896,7 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
     // Get the best PV from the search results (tracked via
     // endgame_results_set_best_pvline during the search).
     local_pvs[0] = *endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
-    if (display_pass_begin(solver)) {
-      EndgameCtxWorker *best_worker = solver->workers[best_thread];
-      complete_pv_line(solver, best_worker,
-                       endgame_results_get_depth(results, ENDGAME_RESULT_BEST),
-                       &local_pvs[0]);
-      // Publish again to include the nodes this pass searched.
-      atomic_store_explicit(&best_worker->published_nodes_searched,
-                            best_worker->local_nodes_searched,
-                            memory_order_relaxed);
-      display_pass_end(solver);
-    }
+    complete_best_line(solver, solver->workers[best_thread], &local_pvs[0]);
     // TT-extend the best PV for display.
     solver_pvline_extend_from_tt(&local_pvs[0], solver, endgame_args->game);
     num_pvs = 1;
