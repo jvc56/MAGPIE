@@ -881,6 +881,12 @@ played on. Your layouts are listed down the left, after the standard one.
 No tile goes on a brick, and a word ends at one as it does at the edge of
 the board.
 
+MAGPIE can't play on a board where one play could multiply a tile by more
+than 255, such as one with six triple words in a row. As you paint, the
+editor says which rows and columns are over, and it won't save the layout
+until none are. One saved by an earlier version is marked ⚠ in the list: take
+some of its bonuses away and save it, or delete it.
+
 A game's GCG names its layout but doesn't hold its squares. If you change a
 layout, its saved games open on the board as it now is, their moves scored
 by it; if you delete it, they won't open until a layout has that name

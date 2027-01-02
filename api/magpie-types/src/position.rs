@@ -301,6 +301,26 @@ impl Bonus {
             .find(|bonus| bonus.character() == character)
     }
 
+    /// What a word with a tile on it is multiplied by.
+    pub fn word_multiplier(self) -> u64 {
+        match self {
+            Bonus::DoubleWord => 2,
+            Bonus::TripleWord => 3,
+            Bonus::QuadrupleWord => 4,
+            _ => 1,
+        }
+    }
+
+    /// What a tile on it is multiplied by.
+    pub fn letter_multiplier(self) -> u64 {
+        match self {
+            Bonus::DoubleLetter => 2,
+            Bonus::TripleLetter => 3,
+            Bonus::QuadrupleLetter => 4,
+            _ => 1,
+        }
+    }
+
     /// Its label on the board; none for a plain square or a brick.
     pub fn label(self) -> &'static str {
         match self {
@@ -346,6 +366,13 @@ impl Bonus {
 /// The standard layout's name to the engine.
 pub const STANDARD_LAYOUT: &str = "standard15";
 
+/// The boards MAGPIE has builds for, each with the most that one play can
+/// multiply a tile by on it (the engine's `MAX_TILE_MULTIPLIER`).
+pub const BOARD_SIZES: [(usize, u64); 2] = [(15, 255), (21, 65_535)];
+
+/// The most tiles a play puts on the board.
+const RACK_SIZE: usize = 7;
+
 /// The most characters a layout's name has (the engine's
 /// `BOARD_LAYOUT_MAX_NAME_LENGTH`).
 pub const MAX_LAYOUT_NAME: usize = 40;
@@ -385,6 +412,9 @@ impl TryFrom<WireLayout> for BoardLayout {
             || wire.start.1 >= dim
         {
             return Err(PositionError("the board layout isn't square".into()));
+        }
+        if !BOARD_SIZES.iter().any(|(size, _)| *size == dim) {
+            return Err(PositionError("the board isn't 15x15 or 21x21".into()));
         }
         Ok(BoardLayout {
             name: wire.name,
@@ -484,6 +514,30 @@ impl BoardLayout {
                 || (col > 0 && self.is_open(row, col - 1)))
     }
 
+    /// The most that one play can multiply a tile by on a board this size.
+    pub fn most_multiplied(&self) -> u64 {
+        BOARD_SIZES
+            .iter()
+            .find(|(dim, _)| *dim == self.dim())
+            .map_or(0, |(_, most)| *most)
+    }
+
+    /// The most that a play along each row could multiply a tile by, then
+    /// along each column. The engine refuses a layout with any over
+    /// [`Self::most_multiplied`] (its src/ent/board_layout.c).
+    pub fn potentials(&self) -> (Vec<u64>, Vec<u64>) {
+        let dim = self.dim();
+        let line = |squares: Vec<Bonus>| line_potential(&squares);
+        (
+            (0..dim)
+                .map(|row| line(self.squares[row].clone()))
+                .collect(),
+            (0..dim)
+                .map(|col| line(self.squares.iter().map(|row| row[col]).collect()))
+                .collect(),
+        )
+    }
+
     /// Each row, a character a square.
     pub fn rows(&self) -> Vec<String> {
         self.squares
@@ -503,6 +557,30 @@ impl BoardLayout {
     }
 }
 
+/// The most that a play along `line`, a row or a column, could multiply a tile
+/// by: the word multipliers of the squares its new tiles are on, between two
+/// bricks, by the tile's letter multiplier, and the tile's own again in a word
+/// that crosses it.
+fn line_potential(line: &[Bonus]) -> u64 {
+    line.split(|bonus| *bonus == Bonus::Brick)
+        .flat_map(|stretch| {
+            (0..stretch.len()).map(|tile| {
+                let mut others: Vec<u64> = stretch
+                    .iter()
+                    .enumerate()
+                    .filter(|(at, _)| *at != tile)
+                    .map(|(_, bonus)| bonus.word_multiplier())
+                    .collect();
+                others.sort_unstable_by(|a, b| b.cmp(a));
+                let word = stretch[tile].word_multiplier();
+                let product: u64 = others.iter().take(RACK_SIZE - 1).product();
+                (word * product + word) * stretch[tile].letter_multiplier()
+            })
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 /// A layout the engine has.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -511,6 +589,10 @@ pub struct LayoutInfo {
     pub layout: BoardLayout,
     /// MAGPIE's own, which can't be changed or deleted.
     pub built_in: bool,
+    /// Why no game can be played on it, if none can: its premium squares
+    /// multiply to more than the engine holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 #[cfg(test)]
@@ -532,13 +614,56 @@ mod tests {
             serde_json::from_str(&text.replacen('{', r#"{"builtIn":true,"#, 1)).unwrap();
         assert!(info.built_in);
         assert_eq!(info.layout, layout);
+        assert_eq!(info.problem, None);
+        let info: LayoutInfo = serde_json::from_str(&text.replacen(
+            '{',
+            r#"{"builtIn":false,"problem":"too much","#,
+            1,
+        ))
+        .unwrap();
+        assert_eq!(info.problem.as_deref(), Some("too much"));
         for bad in [
             r#"{"name":"a","start":[0,0],"rows":["  "," "]}"#,
             r#"{"name":"a","start":[0,2],"rows":["  ","  "]}"#,
             r#"{"name":"a","start":[0,0],"rows":["x ","  "]}"#,
+            r#"{"name":"a","start":[0,0],"rows":["  ","  "]}"#,
         ] {
             assert!(serde_json::from_str::<BoardLayout>(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_play_multiplies_a_tile_by_as_much_as_the_engine_says() {
+        // The numbers of the engine's own test (test/tile_multiplier_test.c).
+        let most = |layout: &BoardLayout| {
+            let (rows, cols) = layout.potentials();
+            (*rows.iter().max().unwrap(), *cols.iter().max().unwrap())
+        };
+        assert_eq!(most(&BoardLayout::standard()), (56, 56));
+        let mut layout = BoardLayout::blank("mine", 15);
+        assert_eq!(layout.most_multiplied(), 255);
+        for col in (0..12).step_by(2) {
+            layout.set_bonus(2, col, Bonus::TripleWord);
+        }
+        assert_eq!(most(&layout), (732, 6));
+        // No word crosses a brick: three and three.
+        layout.set_bonus(2, 5, Bonus::Brick);
+        assert_eq!(most(&layout), (30, 6));
+        let mut layout = BoardLayout::blank("mine", 15);
+        for row in 0..5 {
+            layout.set_bonus(row, 7, Bonus::TripleWord);
+        }
+        assert_eq!(most(&layout), (6, 246));
+        layout.set_bonus(9, 7, Bonus::DoubleLetter);
+        assert_eq!(most(&layout), (6, 488));
+        let mut layout = BoardLayout::blank("super", 21);
+        assert_eq!(layout.most_multiplied(), 65_535);
+        for row in 0..21 {
+            for col in 0..21 {
+                layout.set_bonus(row, col, Bonus::QuadrupleWord);
+            }
+        }
+        assert_eq!(most(&layout), (16_388, 16_388));
     }
 
     #[test]

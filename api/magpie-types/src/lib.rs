@@ -30,7 +30,7 @@ pub use data::{
     ManifestLexicon, ManifestStatus, Tarball, WordmapStatus, DATA_MANIFEST_FORMAT,
     DATA_RELEASES_URL, LATEST_DATA_MANIFEST_URL,
 };
-pub use error::EngineError;
+pub use error::{user_message, EngineError};
 pub use game::{
     ChallengeRule, EventSummary, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderPlayer,
     PhonyTilesHeld, PositionSnapshot,

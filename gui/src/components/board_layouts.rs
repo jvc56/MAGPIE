@@ -1,7 +1,9 @@
 //! Settings ▸ Board layouts: the boards a game can be played on, down the left, and
 //! the one being edited, painted a square at a time (board_layouts.rs).
 
-use crate::board_layouts::{bonus_label, bonus_name, display_name, Brush, LayoutDraft, Symmetry};
+use crate::board_layouts::{
+    bonus_label, bonus_name, display_name, refusal as refusal_of, Brush, LayoutDraft, Symmetry,
+};
 use crate::state::AppState;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -70,12 +72,12 @@ pub fn BoardLayoutsView() -> Element {
         .unwrap_or_else(LayoutDraft::blank);
     let layout = draft.layout.clone();
     let dim = layout.dim();
-    let problem = draft.problem();
-    let changed = draft.changed();
-    let can_save = problem.is_none() && (changed || draft.saved_as.is_none());
     let letter_rows = state
         .notation_for(&state.settings.read().lexicon)
         .letter_rows(state.settings.read().letter_rows);
+    let problem = draft.problem(letter_rows);
+    let changed = draft.changed();
+    let can_save = problem.is_none() && (changed || draft.saved_as.is_none());
     let label = move |index: usize, is_row: bool| {
         crate::appearance::board_label(index, is_row, letter_rows)
     };
@@ -138,7 +140,8 @@ pub fn BoardLayoutsView() -> Element {
     };
     let saved_name = draft.saved_as.clone();
     // What New game on this layout starts on: a layout as it is saved.
-    let playable = if changed {
+    let refusal = draft.refusal(letter_rows);
+    let playable = if changed || refusal.is_some() {
         None
     } else if saved_name.is_none() {
         // A copy of MAGPIE's, unchanged, is MAGPIE's.
@@ -168,6 +171,7 @@ pub fn BoardLayoutsView() -> Element {
                     for info in layouts.iter().cloned() {
                         {
                             let name = info.layout.name.clone();
+                            let refused = info.problem.is_some();
                             let open_now = if info.built_in {
                                 saved_name.is_none() && playable.is_some()
                             } else {
@@ -179,13 +183,20 @@ pub fn BoardLayoutsView() -> Element {
                                         r#type: "button",
                                         class: if open_now { "layout-item chosen" } else { "layout-item" },
                                         "aria-current": open_now,
-                                        title: if info.built_in { tr!("The standard board: change it and save it under a name of your own") } else { tr!("Open this layout to edit it") },
+                                        title: info.problem.as_deref().map(|problem| refusal_of(&info.layout, problem, letter_rows)).unwrap_or_else(|| {
+                                            if info.built_in {
+                                                tr!("The standard board: change it and save it under a name of your own").to_string()
+                                            } else {
+                                                tr!("Open this layout to edit it").to_string()
+                                            }
+                                        }),
                                         onclick: move |_| {
                                             if !open_now || changed {
                                                 ask_open(Some(info.clone()));
                                             }
                                         },
                                         span { "{display_name(&name)}" }
+                                        if refused { span { "aria-hidden": "true", " ⚠" } }
                                         if open_now && changed {
                                             // i18n: after a layout's name: it has changes not saved.
                                             span { class: "muted small", " " {tr!("edited")} }
@@ -434,6 +445,8 @@ pub fn BoardLayoutsView() -> Element {
                     p { class: "layout-message small muted", role: "status",
                         if let Some(problem) = problem.filter(|_| changed) {
                             "{problem}"
+                        } else if let Some(refusal) = refusal {
+                            "{refusal}"
                         } else if draft.just_saved() {
                             {tr!("Saved {name}.", name = layout.name)}
                         } else {

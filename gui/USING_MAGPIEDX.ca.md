@@ -1013,6 +1013,13 @@ després de l'estàndard.
 En una casella bloquejada no hi va cap fitxa, i una paraula s'hi acaba com a
 la vora del tauler.
 
+MAGPIE no pot jugar en un tauler on una sola jugada podria multiplicar una
+fitxa per més de 255, per exemple amb sis triples de paraula en una mateixa
+fila. Mentre pintes, l'editor diu quines files i columnes se'n passen, i no
+desa la disposició fins que no n'hi ha cap. Una disposició desada amb una
+versió anterior surt marcada amb ⚠ a la llista: treu-li bonificacions i
+desa-la, o suprimeix-la.
+
 El GCG d'una partida anomena la seva disposició però no en conté les caselles.
 Si canvies una disposició, les seves partides desades s'obren al tauler tal
 com és ara, amb les jugades puntuades segons ell; si la suprimeixes, no

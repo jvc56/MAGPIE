@@ -991,6 +991,13 @@ après la standard.
 Aucune lettre ne va sur une case bloquée, et un mot s'y arrête comme au bord
 de la grille.
 
+MAGPIE ne peut pas jouer sur une grille où un seul coup pourrait multiplier une
+lettre par plus de 255, par exemple avec six mots triples sur une même
+ligne. Pendant que vous peignez, l'éditeur indique les lignes et les colonnes
+en cause, et il n'enregistre pas la disposition tant qu'il en reste. Une
+disposition enregistrée par une version antérieure est marquée ⚠ dans la
+liste : retirez-lui des bonus et enregistrez-la, ou supprimez-la.
+
 Le GCG d'une partie nomme sa disposition mais ne contient pas ses cases. Si
 vous modifiez une disposition, ses parties enregistrées s'ouvrent sur la
 grille telle qu'elle est maintenant, leurs coups comptés avec elle ; si vous
