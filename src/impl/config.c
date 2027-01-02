@@ -179,6 +179,9 @@ enum {
   CONFIG_AUTO_TABLE_MAX = 2,
   // The largest -apstaticbag, and autoplay_static_bag a task may state.
   CONFIG_MAX_AUTOPLAY_STATIC_BAG = 1000,
+  // What find_racks_after_ending_challenge returns in place of a player.
+  END_RACKS_KNOWN = -1,
+  END_RACKS_DO_NOT_ADD_UP = 2,
 };
 
 typedef void (*command_exec_func_t)(Config *, ErrorStack *);
@@ -9648,7 +9651,8 @@ static bool find_rack_after_lost_turn(GameHistory *game_history,
 
 // Finds the racks that the players of a game ended by a challenge are penalized
 // for, without guessing a tile. Returns the index of a player whose rack isn't
-// known, or -1 when both are.
+// known, END_RACKS_KNOWN when both are, or END_RACKS_DO_NOT_ADD_UP when the two
+// are not all the tiles left with an empty bag, so that one of them is wrong.
 static int find_racks_after_ending_challenge(GameHistory *game_history,
                                              const Game *game, bool empty_bag,
                                              Rack racks[2]) {
@@ -9670,10 +9674,18 @@ static int find_racks_after_ending_challenge(GameHistory *game_history,
   if (empty_bag && is_known[0] != is_known[1]) {
     // One player's rack gives the other's.
     const int unknown_player_index = is_known[0] ? 1 : 0;
-    is_known[unknown_player_index] =
-        rack_subtract(&unseen_tiles, &racks[1 - unknown_player_index]) &&
-        end_rack_is_whole(&unseen_tiles, 0, empty_bag);
+    if (!rack_subtract(&unseen_tiles, &racks[1 - unknown_player_index]) ||
+        !end_rack_is_whole(&unseen_tiles, 0, empty_bag)) {
+      return END_RACKS_DO_NOT_ADD_UP;
+    }
+    is_known[unknown_player_index] = true;
     rack_copy(&racks[unknown_player_index], &unseen_tiles);
+  }
+  const int challenger_index = game_get_player_on_turn_index(game);
+  if (empty_bag && !is_known[0] && !is_known[1]) {
+    // Setting the phony's rack gives both. A shorter one set for the challenger
+    // is taken only if it adds up with the phony's.
+    return 1 - challenger_index;
   }
   for (int player_idx = 0; player_idx < 2; player_idx++) {
     if (!is_known[player_idx]) {
@@ -9683,9 +9695,41 @@ static int find_racks_after_ending_challenge(GameHistory *game_history,
   if (empty_bag &&
       rack_get_total_letters(&racks[0]) + rack_get_total_letters(&racks[1]) !=
           num_unseen_tiles) {
-    return game_get_player_on_turn_index(game);
+    return END_RACKS_DO_NOT_ADD_UP;
   }
-  return -1;
+  return END_RACKS_KNOWN;
+}
+
+static void push_unknown_end_rack_error(const GameHistory *game_history,
+                                        int challenger_index,
+                                        int unknown_player_index,
+                                        ErrorStack *error_stack) {
+  const char *challenger_name =
+      game_history_player_get_name(game_history, challenger_index);
+  const char *offender_name =
+      game_history_player_get_name(game_history, 1 - challenger_index);
+  char *message;
+  if (unknown_player_index == END_RACKS_DO_NOT_ADD_UP) {
+    message = get_formatted_string(
+        "the challenge ends the game, but the racks that players '%s' and '%s' "
+        "are penalized for are not all the tiles left; set the whole rack of "
+        "'%s' with the rack command, or go back to the turn before the phony, "
+        "set the whole rack of '%s', and commit the phony again first",
+        challenger_name, offender_name, challenger_name, offender_name);
+  } else if (unknown_player_index == challenger_index) {
+    message = get_formatted_string(
+        "the challenge ends the game, but the rack that player '%s' is "
+        "penalized for is not fully known; set it with the rack command first",
+        challenger_name);
+  } else {
+    message = get_formatted_string(
+        "the challenge ends the game, but the rack that player '%s' made the "
+        "phony from is not fully known; go back to the turn before the phony, "
+        "set the rack with the rack command, and commit the phony again first",
+        offender_name);
+  }
+  error_stack_push(error_stack, ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND,
+                   message);
 }
 
 // Plays the played events of the history. With requires_end_racks, it is an
@@ -9759,21 +9803,10 @@ static void config_game_play_events_internal(Config *config,
   if (ended_by_challenge) {
     const int unknown_player_index = find_racks_after_ending_challenge(
         game_history, game, empty_bag, racks_after_challenge);
-    if (unknown_player_index >= 0) {
+    if (unknown_player_index != END_RACKS_KNOWN) {
       if (requires_end_racks) {
-        error_stack_push(
-            error_stack, ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND,
-            get_formatted_string(
-                unknown_player_index == player_on_turn_index
-                    ? "the challenge ends the game, but the rack that player "
-                      "'%s' is penalized for is not fully known; set it with "
-                      "the rack command first"
-                    : "the challenge ends the game, but the rack that player "
-                      "'%s' made the phony from is not fully known; go back to "
-                      "the turn before the phony, set the rack with the rack "
-                      "command, and commit the phony again first",
-                game_history_player_get_name(game_history,
-                                             unknown_player_index)));
+        push_unknown_end_rack_error(game_history, player_on_turn_index,
+                                    unknown_player_index, error_stack);
       }
       return;
     }
@@ -10637,18 +10670,36 @@ char *str_api_top_commit(Config *config, ErrorStack *error_stack) {
 
 // Taking a phony off can end the game, with a penalty for each player's rack.
 // The offender has the phony's rack back, whatever tiles they were given to
-// draw since. The challenger has the full rack that they hold now, if it is
-// known, which the rack command sets; otherwise the record may have it.
+// draw since. The challenger has the rack that they hold now, if all of it is
+// known, which the rack command sets; otherwise the record may have it. The
+// phony is the last event of the history.
 static void config_set_racks_for_returned_phony(const Config *config,
                                                 const int offender_index) {
   GameHistory *game_history = config->game_history;
+  const Game *game = config->game;
   memset(game_history_player_get_rack_to_draw_before_pass_out_game_end(
              game_history, offender_index),
          0, sizeof(Rack));
   const int challenger_index = 1 - offender_index;
   const Rack *challenger_rack =
-      player_get_rack(game_get_player(config->game, challenger_index));
-  if (rack_get_total_letters(challenger_rack) == RACK_SIZE) {
+      player_get_rack(game_get_player(game, challenger_index));
+  const int num_challenger_tiles = rack_get_total_letters(challenger_rack);
+  // With an empty bag a shorter rack is all of it when it and the phony's rack
+  // are as many tiles as there are off the board once the phony is.
+  const GameEvent *phony_event = game_history_get_event(
+      game_history, game_history_get_num_events(game_history) - 1);
+  const int num_offender_tiles =
+      rack_get_total_letters(game_event_get_const_rack(phony_event)) +
+      game_event_get_num_unknown_rack_tiles(phony_event);
+  const int num_unseen_tiles =
+      bag_get_letters(game_get_bag(game)) + num_challenger_tiles +
+      rack_get_total_letters(
+          player_get_rack(game_get_player(game, offender_index))) +
+      move_get_tiles_played(
+          validated_moves_get_move(game_event_get_vms(phony_event), 0));
+  if (num_challenger_tiles == RACK_SIZE ||
+      (num_challenger_tiles > 0 &&
+       num_challenger_tiles + num_offender_tiles == num_unseen_tiles)) {
     rack_copy(game_history_player_get_rack_to_draw_before_pass_out_game_end(
                   game_history, challenger_index),
               challenger_rack);
