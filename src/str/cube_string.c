@@ -22,7 +22,9 @@ static void string_builder_add_match(StringBuilder *sb, const Game *game,
     return;
   }
   int points = 0;
-  if (cube_result_get_p0_points(game, history, &points)) {
+  const bool is_over = cube_result_get_p0_points(game, history, &points);
+  const bool is_crawford_game = cube_match_is_crawford_game(&match);
+  if (is_over) {
     cube_match_add_points(&match, points);
   }
   string_builder_add_formatted_string(sb, "Match to %d: ", match.target);
@@ -38,6 +40,9 @@ static void string_builder_add_match(StringBuilder *sb, const Game *game,
         sb, "%s leads by %d\n",
         game_history_player_get_name(history, match.p0_score > 0 ? 0 : 1),
         abs(match.p0_score));
+  }
+  if (is_crawford_game && !is_over) {
+    string_builder_add_string(sb, "This is the Crawford game: no doubling.\n");
   }
 }
 

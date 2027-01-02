@@ -18,7 +18,7 @@ void cube_reset(Cube *cube, const int limit) {
   cube->holder_index = CUBE_NO_PLAYER;
   cube->offer = CUBE_OFFER_NONE;
   cube->doubler_index = CUBE_NO_PLAYER;
-  cube->match = (CubeMatch){.target = CUBE_MATCH_OFF, .p0_score = 0};
+  cube->match = (CubeMatch){.target = CUBE_MATCH_OFF};
 }
 
 bool cube_is_used(const Cube *cube) { return cube->limit != CUBE_LIMIT_OFF; }
@@ -30,6 +30,9 @@ cube_double_status_t cube_get_double_status(const Cube *cube,
   }
   if (cube->offer != CUBE_OFFER_NONE) {
     return CUBE_DOUBLE_ALREADY_OFFERED;
+  }
+  if (cube_match_is_crawford_game(&cube->match)) {
+    return CUBE_DOUBLE_IN_CRAWFORD_GAME;
   }
   if (cube->holder_index == 1 - player_index) {
     return CUBE_DOUBLE_HELD_BY_OPPONENT;
@@ -87,10 +90,29 @@ int cube_get_points(const Cube *cube, const int player_index,
 
 bool cube_match_is_valid(const CubeMatch *match) {
   if (match->target == CUBE_MATCH_OFF) {
-    return match->p0_score == 0;
+    return match->p0_score == 0 && match->crawford == CUBE_CRAWFORD_OFF;
   }
   return match->target > 0 && match->target <= CUBE_MATCH_MAX_TARGET &&
          match->p0_score < match->target && match->p0_score > -match->target;
+}
+
+bool cube_matches_are_equal(const CubeMatch *match1, const CubeMatch *match2) {
+  return match1->target == match2->target &&
+         match1->p0_score == match2->p0_score &&
+         match1->crawford == match2->crawford;
+}
+
+bool cube_match_is_crawford_game(const CubeMatch *match) {
+  return match->crawford == CUBE_CRAWFORD_AHEAD &&
+         (cube_match_get_points_needed(match, 0) == 1 ||
+          cube_match_get_points_needed(match, 1) == 1);
+}
+
+void cube_match_restart(CubeMatch *match) {
+  match->p0_score = 0;
+  if (match->crawford == CUBE_CRAWFORD_PLAYED) {
+    match->crawford = CUBE_CRAWFORD_AHEAD;
+  }
 }
 
 int cube_match_get_points_needed(const CubeMatch *match,
@@ -100,6 +122,9 @@ int cube_match_get_points_needed(const CubeMatch *match,
 }
 
 void cube_match_add_points(CubeMatch *match, const int p0_points) {
+  if (cube_match_is_crawford_game(match)) {
+    match->crawford = CUBE_CRAWFORD_PLAYED;
+  }
   const int score = match->p0_score + p0_points;
   if (score > match->target) {
     match->p0_score = match->target;

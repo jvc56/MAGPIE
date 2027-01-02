@@ -200,6 +200,33 @@ static void test_cube_match_rules(void) {
   assert(cube_match_get_winner(&other_match) == 0);
   match = (CubeMatch){.target = CUBE_MATCH_MAX_TARGET + 1, .p0_score = 0};
   assert(!cube_match_is_valid(&match));
+
+  // Nobody may double in the Crawford game, the first before which a player
+  // needs 1 point. There is one in a match, though it may end in a tie.
+  match = (CubeMatch){.target = 5, .crawford = CUBE_CRAWFORD_AHEAD};
+  assert(cube_match_is_valid(&match));
+  assert(!cube_match_is_crawford_game(&match));
+  cube_match_add_points(&match, -4);
+  assert(cube_match_is_crawford_game(&match));
+  Cube cube;
+  cube_reset(&cube, 64);
+  cube.match = match;
+  assert(cube_get_double_status(&cube, 0) == CUBE_DOUBLE_IN_CRAWFORD_GAME);
+  assert(cube_get_double_status(&cube, 1) == CUBE_DOUBLE_IN_CRAWFORD_GAME);
+  cube_match_add_points(&match, 0);
+  assert(match.crawford == CUBE_CRAWFORD_PLAYED);
+  assert(!cube_match_is_crawford_game(&match));
+  cube.match = match;
+  assert(cube_get_double_status(&cube, 0) == CUBE_DOUBLE_ALLOWED);
+  other_match = match;
+  assert(cube_matches_are_equal(&match, &other_match));
+  cube_match_restart(&match);
+  assert(match.p0_score == 0);
+  assert(match.crawford == CUBE_CRAWFORD_AHEAD);
+  assert(!cube_matches_are_equal(&match, &other_match));
+  match =
+      (CubeMatch){.target = CUBE_MATCH_OFF, .crawford = CUBE_CRAWFORD_AHEAD};
+  assert(!cube_match_is_valid(&match));
 }
 
 static void assert_match(const Config *config, const int target,
@@ -244,17 +271,25 @@ static void test_cube_match_commands(void) {
   assert(strstr(gcg, "#description cube: limit 64, match to 3, score 0\n"));
   free(gcg);
   assert_gcg_round_trip(config);
+  // The players take turns to go first, and the score goes with them.
   assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
-  assert_match(config, 3, 1);
+  assert_match(config, 3, -1);
+  assert_cube_string(config, "Cube: 1, in the middle (limit 64)\n"
+                             "Match to 3: Player 1 leads by 1\n");
+  assert_strings_equal(
+      game_history_player_get_name(config_get_game_history(config), 0),
+      "Player 2");
   // A game that isn't finished doesn't count.
   assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "double", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "accept", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "commit 8D RETINAS", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
-  assert_match(config, 3, 1);
+  assert_match(config, 3, -1);
 
   // The players change seats, and the score goes with them.
+  assert_config_exec_status(config, "switchnames", ERROR_STATUS_SUCCESS);
+  assert_match(config, 3, 1);
   assert_config_exec_status(config, "switchnames", ERROR_STATUS_SUCCESS);
   assert_match(config, 3, -1);
   gcg = get_gcg(config);
@@ -293,6 +328,100 @@ static void test_cube_match_commands(void) {
   assert_match(config, 7, 2);
   assert_config_exec_status(config, "set -cube 0", ERROR_STATUS_SUCCESS);
   assert_match(config, CUBE_MATCH_OFF, 0);
+  config_destroy(config);
+}
+
+// Plays a game that the first player wins by 1 point, and starts another.
+static void play_declined_double(Config *config) {
+  assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "double", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "decline", ERROR_STATUS_SUCCESS);
+  assert_gcg_round_trip(config);
+  assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
+}
+
+static void test_cube_match_crawford_commands(void) {
+  Config *config = create_cube_config("set -cube 64");
+  assert_config_exec_status(config, "set -crawford on",
+                            ERROR_STATUS_INVALID_CUBE_MATCH);
+  assert_config_exec_status(config, "set -match 3 -crawford maybe",
+                            ERROR_STATUS_INVALID_CUBE_MATCH);
+  assert_config_exec_status(config, "set -match 3 -matchstart never",
+                            ERROR_STATUS_INVALID_CUBE_MATCH);
+  assert_config_exec_status(config, "set -match 3 -matchscore 1 -crawford on",
+                            ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "p1 Ann", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "p2 Bo", ERROR_STATUS_SUCCESS);
+  char *gcg = get_gcg(config);
+  assert(strstr(gcg, "match to 3, score 1, Crawford game ahead\n"));
+  free(gcg);
+  play_declined_double(config);
+
+  // Ann needs 1 point, and goes second.
+  assert_match(config, 3, -2);
+  assert_cube_string(config, "Cube: 1, in the middle (limit 64)\n"
+                             "Match to 3: Ann leads by 2\n"
+                             "This is the Crawford game: no doubling.\n");
+  gcg = get_gcg(config);
+  assert(strstr(gcg, "match to 3, score -2, Crawford game\n"));
+  free(gcg);
+  assert_gcg_round_trip(config);
+  assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "double", ERROR_STATUS_DOUBLE_NOT_ALLOWED);
+  assert_config_exec_status(config, "choosecube",
+                            ERROR_STATUS_DOUBLE_NOT_ALLOWED);
+
+  // After it they may double again.
+  assert_config_exec_status(config, "set -crawford played",
+                            ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
+  assert_match(config, 3, -2);
+  gcg = get_gcg(config);
+  assert(strstr(gcg, "match to 3, score -2, Crawford game played\n"));
+  free(gcg);
+  play_declined_double(config);
+  assert_match(config, 3, 1);
+
+  // The winner of the match goes second in the next, which has a Crawford game
+  // of its own.
+  play_declined_double(config);
+  assert_match(config, 3, -2);
+  play_declined_double(config);
+  play_declined_double(config);
+  assert_config_exec_status(config, "set -matchscore 2", ERROR_STATUS_SUCCESS);
+  play_declined_double(config);
+  assert_match(config, 3, 0);
+  assert(
+      game_history_get_cube_match(config_get_game_history(config))->crawford ==
+      CUBE_CRAWFORD_AHEAD);
+
+  // By chance, either player goes first.
+  assert_config_exec_status(config, "set -match 100 -matchstart draw -seed 1",
+                            ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
+  int num_switches = 0;
+  for (int game_idx = 0; game_idx < 40; game_idx++) {
+    char *previous_name = string_duplicate(
+        game_history_player_get_name(config_get_game_history(config), 0));
+    play_declined_double(config);
+    if (!strings_equal(
+            previous_name,
+            game_history_player_get_name(config_get_game_history(config), 0))) {
+      num_switches++;
+    }
+    free(previous_name);
+  }
+  assert(num_switches > 8);
+  assert(num_switches < 32);
+  config_destroy(config);
+
+  // Games in no match forget the names, as ever.
+  config = create_cube_config("set -cube 64");
+  assert_config_exec_status(config, "p1 Ann", ERROR_STATUS_SUCCESS);
+  play_declined_double(config);
+  assert_strings_equal(
+      game_history_player_get_name(config_get_game_history(config), 0),
+      "Player 1");
   config_destroy(config);
 }
 
@@ -724,6 +853,18 @@ static void test_cube_gcg_errors(void) {
                     ERROR_STATUS_INVALID_CUBE_MATCH);
   assert_gcg_status("#description cube: limit 64, match to 0, score 1\n",
                     ERROR_STATUS_INVALID_CUBE_MATCH);
+  // A double in the Crawford game. A line whose score doesn't fit that game is
+  // only a description.
+  assert_gcg_status("#description cube: limit 64, match to 5, score 3, "
+                    "Crawford game\n" CUBE_GCG_HEADER
+                    ">jo: RETINAS 8D RETINAS +66 66\n"
+                    "#note cube: doubled to 2, accepted\n",
+                    ERROR_STATUS_SUCCESS);
+  assert_gcg_status("#description cube: limit 64, match to 5, score 4, "
+                    "Crawford game\n" CUBE_GCG_HEADER
+                    ">jo: RETINAS 8D RETINAS +66 66\n"
+                    "#note cube: doubled to 2, accepted\n",
+                    ERROR_STATUS_GCG_PARSE_INVALID_DOUBLE);
   // A value that skips one, a double by the player who isn't on turn, one by
   // the player who doesn't hold the cube, and one past the limit.
   assert_gcg_status("#description cube: limit 64\n" CUBE_GCG_HEADER
@@ -751,6 +892,7 @@ void test_cube(void) {
   test_cube_rules();
   test_cube_match_rules();
   test_cube_match_commands();
+  test_cube_match_crawford_commands();
   test_cube_off();
   test_cube_commands();
   test_cube_challenges();

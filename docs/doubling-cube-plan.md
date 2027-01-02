@@ -32,10 +32,15 @@ built.
 - A game stands alone, or is part of a match. A match has one score, which starts
   at 0 and moves by each game's points until it reaches +n or -n.
 
-Not settled: what losing on time costs with the cube turned, who goes first in each
-game of a match, and whether matches need something like backgammon's Crawford rule.
-A player at -(n-1) loses the match with any lost game, so a double costs them
-nothing.
+- A match may have a Crawford game, as in backgammon; that is optional. Nobody may
+  double in it. It is the first game before which a player needs only 1 point, and
+  there is one in a match, even if it ends in a tie. Without it, a player at -(n-1)
+  loses the match with any lost game, so a double costs them nothing.
+- Who goes first after the first game of a match is a setting: the players take turns,
+  or it is drawn every time.
+- Losing on time costs the cube's value. A player whose time runs out while they face
+  a double has accepted it, and loses the doubled value. MAGPIE itself has no losses
+  on time, only penalties for overtime, so this is for programs that do.
 
 How many games a match takes, and how often the better player wins it, from the
 stakes of `mixed` against itself (step 3) and the same play at every match score:
@@ -213,6 +218,13 @@ What it doesn't do:
   ```
 
 - `-match <n>` and `-matchscore <score>`. `newgame` counts the game before it.
+- `-crawford on` gives the match a Crawford game, and `played` says that it has been
+  played. The line above then ends with `, Crawford game ahead`, `, Crawford game` or
+  `, Crawford game played`.
+- `-matchstart alternate` (the default) or `draw`. The player who goes first has the
+  first seat, so `newgame` switches the names and the sign of the score where needed.
+  A thread of `autoplay` goes on alternating from one match to the next, so that both
+  games of a mirrored pair keep to the rule.
 - `src/ent/cube_match_strategy.{h,c}`: what the score changes. A model of the rest of
   the game, a random walk of the lead in which nobody has hidden tiles, gives the
   chances between which to double at each match score, and for points alone. The
@@ -221,7 +233,8 @@ What it doesn't do:
   stake changes nothing for a player, they never double, or always do.
 - The model needs the chance of winning the match from every score. Up to a target of
   12 those are listed, and beyond that the chance falls evenly with the points needed
-  but for the last few.
+  but for the last few. There is a second list for before the Crawford game. Needing 1
+  point is worth more there, as that game is even and the other can't raise the stake.
 - The style `points` ignores the score, to measure what going by it is worth.
 - `autoplay games -match` plays whole matches. `autoplay cubestyles -match` compares
   styles at one score.
@@ -246,6 +259,10 @@ Nearly all of that is gained by the player who is ahead. Over whole matches, pla
 `autoplay games`, it won 55.2% (0.3) of those to 3, 57.0% (1.2) of those to 5 and 59.3%
 (2.1) of those to 10, and lost points a game while doing so. `notes/doubling_cube` compares
 it with players trained for each score.
+
+With a Crawford game going by the score is worth less, as it takes away most of the
+free doubles. In whole matches it won 52.3% (1.0) of those to 3 and 53.6% (1.4) of those
+to 5.
 
 What it doesn't do:
 

@@ -28,6 +28,16 @@ enum {
   CUBE_MATCH_MAX_TARGET = 100,
 };
 
+// Whether a match has a Crawford game, as in backgammon: the first game before
+// which a player needs only 1 point has no doubling. Otherwise the other, who
+// loses the match with any loss, could double at once for nothing.
+typedef enum {
+  CUBE_CRAWFORD_OFF,
+  // The Crawford game is still to come, or is the next one.
+  CUBE_CRAWFORD_AHEAD,
+  CUBE_CRAWFORD_PLAYED,
+} cube_crawford_t;
+
 // A match of games with the cube. Its one score starts at 0 and moves by each
 // game's points, up for player 0 and down for player 1. Player 0 wins the match
 // when it reaches target, and player 1 when it reaches -target.
@@ -35,7 +45,16 @@ typedef struct CubeMatch {
   // From 1 to CUBE_MATCH_MAX_TARGET, or CUBE_MATCH_OFF without a match.
   int target;
   int p0_score;
+  cube_crawford_t crawford;
 } CubeMatch;
+
+// Who goes first in the games of a match after its first game.
+typedef enum {
+  // The player who went second in the game before.
+  CUBE_MATCH_START_ALTERNATE,
+  // Either, by chance.
+  CUBE_MATCH_START_DRAW,
+} cube_match_start_t;
 
 typedef enum {
   CUBE_OFFER_NONE,
@@ -68,6 +87,7 @@ typedef enum {
   CUBE_DOUBLE_ALREADY_OFFERED,
   CUBE_DOUBLE_HELD_BY_OPPONENT,
   CUBE_DOUBLE_AT_LIMIT,
+  CUBE_DOUBLE_IN_CRAWFORD_GAME,
 } cube_double_status_t;
 
 // Whether limit is CUBE_LIMIT_OFF, or a power of two from CUBE_MIN_LIMIT to
@@ -97,12 +117,18 @@ int cube_get_offered_value(const Cube *cube);
 // score. Otherwise spread, the player's final score less the opponent's, does.
 int cube_get_points(const Cube *cube, int player_index, Equity spread);
 
-// Whether the match is off with a score of 0, or has a target in range that
-// neither player has reached.
+// Whether the match is off with a score of 0 and no Crawford game, or has a
+// target in range that neither player has reached.
 bool cube_match_is_valid(const CubeMatch *match);
+bool cube_matches_are_equal(const CubeMatch *match1, const CubeMatch *match2);
+// Whether the next game is the Crawford game.
+bool cube_match_is_crawford_game(const CubeMatch *match);
+// Goes back to the start of the match.
+void cube_match_restart(CubeMatch *match);
 // How many points player_index needs to win the match.
 int cube_match_get_points_needed(const CubeMatch *match, int player_index);
-// Counts a game worth p0_points to player 0. The score stops at the target.
+// Counts a game worth p0_points to player 0, which may be a tie. The score
+// stops at the target.
 void cube_match_add_points(CubeMatch *match, int p0_points);
 // The player who has won the match, or CUBE_NO_PLAYER while it goes on.
 int cube_match_get_winner(const CubeMatch *match);

@@ -81,6 +81,29 @@ static const double CUBE_MATCH_WIN_CHANCES
          0.61474, 0.57653, 0.53822, 0.50000},
 };
 
+// Likewise while the Crawford game is still to come. A player who needs 1 point
+// plays it next, and wins it half of the time.
+static const double CUBE_MATCH_CRAWFORD_WIN_CHANCES
+    [CUBE_MATCH_NUM_LISTED_TARGETS][CUBE_MATCH_NUM_LISTED_TARGETS] = {
+        {0.50000},
+        {0.75000, 0.50000},
+        {0.81522, 0.64525, 0.50000},
+        {0.85537, 0.72657, 0.61147, 0.50000},
+        {0.87989, 0.77608, 0.68178, 0.59120, 0.50000},
+        {0.89708, 0.80972, 0.72968, 0.65287, 0.57600, 0.50000},
+        {0.90994, 0.83451, 0.76497, 0.69847, 0.63147, 0.56544, 0.50000},
+        {0.91995, 0.85356, 0.79207, 0.73340, 0.67418, 0.61592, 0.55784,
+         0.50000},
+        {0.92793, 0.86863, 0.81351, 0.76099, 0.70790, 0.65573, 0.60368, 0.55195,
+         0.50000},
+        {0.93445, 0.88086, 0.83088, 0.78333, 0.73523, 0.68797, 0.64082, 0.59396,
+         0.54695, 0.50000},
+        {0.93988, 0.89097, 0.84526, 0.80180, 0.75781, 0.71461, 0.67149, 0.62868,
+         0.58571, 0.54285, 0.50000},
+        {0.94447, 0.89949, 0.85736, 0.81734, 0.77682, 0.73703, 0.69730, 0.65785,
+         0.61827, 0.57882, 0.53939, 0.50000},
+};
+
 // In longer matches the chance falls evenly with the points needed, as if this
 // many more were needed, but for the last few points: these are what needing 1,
 // 2 and so on really counts as.
@@ -88,6 +111,11 @@ static const double CUBE_MATCH_EXTRA_NEED = 1.108;
 static const double CUBE_MATCH_COUNTED_NEEDS[CUBE_MATCH_NUM_LISTED_NEEDS] = {
     2.0277, 2.9112, 4.0557, 5.0198,  6.0780,
     7.0720, 8.0891, 9.0876, 10.0992, 11.1010};
+static const double CUBE_MATCH_CRAWFORD_EXTRA_NEED = 0.73;
+static const double
+    CUBE_MATCH_CRAWFORD_COUNTED_NEEDS[CUBE_MATCH_NUM_LISTED_NEEDS] = {
+        1.4191, 2.5613, 3.6342, 4.6520, 5.6837,
+        6.6963, 7.7073, 8.7113, 9.7189, 10.7231};
 
 // The chances between which to double one stake.
 typedef struct CubeMatchWindow {
@@ -101,12 +129,19 @@ typedef struct CubeMatchWindows {
   CubeMatchWindow windows[CUBE_MATCH_MAX_TURNS][CUBE_MATCH_NUM_STAKES];
 } CubeMatchWindows;
 
+// Both by the points the doubler needs, from 1 to 2 * target - 1, less 1.
+typedef struct CubeMatchScores {
+  CubeMatchWindows *windows;
+  double *win_chances;
+} CubeMatchScores;
+
 struct CubeMatchStrategy {
   int target;
   CubeMatchWindows points_windows;
-  // Both by the points the doubler needs, from 1 to 2 * target - 1, less 1.
-  CubeMatchWindows *match_windows;
-  double *win_chances;
+  // With no Crawford game to come.
+  CubeMatchScores scores;
+  // With one to come, or empty if the match never has one.
+  CubeMatchScores crawford_scores;
 };
 
 // What winning and losing each stake is worth to player 0.
@@ -133,7 +168,8 @@ typedef struct CubeMatchModel {
 } CubeMatchModel;
 
 static double cube_match_get_listed_win_chance(const int target,
-                                               const int points_needed) {
+                                               const int points_needed,
+                                               const bool is_crawford_ahead) {
   if (points_needed <= 0) {
     return 1.0;
   }
@@ -141,16 +177,24 @@ static double cube_match_get_listed_win_chance(const int target,
     return 0.0;
   }
   if (points_needed > target) {
-    return 1.0 -
-           cube_match_get_listed_win_chance(target, 2 * target - points_needed);
+    return 1.0 - cube_match_get_listed_win_chance(
+                     target, 2 * target - points_needed, is_crawford_ahead);
   }
+  const int need_idx = points_needed - 1;
   if (target <= CUBE_MATCH_NUM_LISTED_TARGETS) {
-    return CUBE_MATCH_WIN_CHANCES[target - 1][points_needed - 1];
+    return is_crawford_ahead
+               ? CUBE_MATCH_CRAWFORD_WIN_CHANCES[target - 1][need_idx]
+               : CUBE_MATCH_WIN_CHANCES[target - 1][need_idx];
   }
-  const double counted_need = points_needed <= CUBE_MATCH_NUM_LISTED_NEEDS
-                                  ? CUBE_MATCH_COUNTED_NEEDS[points_needed - 1]
-                                  : points_needed + CUBE_MATCH_EXTRA_NEED;
-  return 1.0 - counted_need / (2.0 * (target + CUBE_MATCH_EXTRA_NEED));
+  const double extra_need = is_crawford_ahead ? CUBE_MATCH_CRAWFORD_EXTRA_NEED
+                                              : CUBE_MATCH_EXTRA_NEED;
+  double counted_need = points_needed + extra_need;
+  if (need_idx < CUBE_MATCH_NUM_LISTED_NEEDS) {
+    counted_need = is_crawford_ahead
+                       ? CUBE_MATCH_CRAWFORD_COUNTED_NEEDS[need_idx]
+                       : CUBE_MATCH_COUNTED_NEEDS[need_idx];
+  }
+  return 1.0 - counted_need / (2.0 * (target + extra_need));
 }
 
 static void cube_match_model_init(CubeMatchModel *model) {
@@ -298,20 +342,24 @@ static void cube_match_model_double(CubeMatchModel *model,
   }
 }
 
+// Sets the windows of a player who never doubles.
+static void cube_match_windows_reset(CubeMatchWindows *windows) {
+  for (int turn_idx = 0; turn_idx < CUBE_MATCH_MAX_TURNS; turn_idx++) {
+    for (int stake_idx = 0; stake_idx < CUBE_MATCH_NUM_STAKES; stake_idx++) {
+      windows->windows[turn_idx][stake_idx] =
+          (CubeMatchWindow){.type = CUBE_MATCH_DOUBLE_NEVER,
+                            .accept_to = CUBE_MATCH_ALWAYS_ACCEPT_TO};
+    }
+  }
+}
+
 // Sets each player's windows as the doubler, and returns what the game is worth
 // to player 0 before it, over who goes first.
 static double cube_match_model_solve(CubeMatchModel *model,
                                      const CubeMatchPayoffs *payoffs,
                                      CubeMatchWindows *windows[2]) {
-  for (int player_index = 0; player_index < 2; player_index++) {
-    for (int turn_idx = 0; turn_idx < CUBE_MATCH_MAX_TURNS; turn_idx++) {
-      for (int stake_idx = 0; stake_idx < CUBE_MATCH_NUM_STAKES; stake_idx++) {
-        windows[player_index]->windows[turn_idx][stake_idx] =
-            (CubeMatchWindow){.type = CUBE_MATCH_DOUBLE_NEVER,
-                              .accept_to = CUBE_MATCH_ALWAYS_ACCEPT_TO};
-      }
-    }
-  }
+  cube_match_windows_reset(windows[0]);
+  cube_match_windows_reset(windows[1]);
   cube_match_model_start(model, payoffs);
   for (int turns_left = 1; turns_left <= CUBE_MATCH_MAX_TURNS; turns_left++) {
     for (int mover = 0; mover < 2; mover++) {
@@ -335,15 +383,58 @@ static double cube_match_model_solve(CubeMatchModel *model,
          2.0;
 }
 
-CubeMatchStrategy *cube_match_strategy_create(const int target,
-                                              const int cube_limit) {
+// Solves every score of the match, from the listed chances of the others.
+static void cube_match_scores_create(CubeMatchScores *scores,
+                                     CubeMatchModel *model, const int target,
+                                     const int cube_limit,
+                                     const bool is_crawford_ahead) {
   const int num_needs = 2 * target - 1;
+  scores->windows = malloc_or_die(sizeof(CubeMatchWindows) * (size_t)num_needs);
+  scores->win_chances = malloc_or_die(sizeof(double) * (size_t)num_needs);
+  CubeMatchPayoffs payoffs = {.num_stakes = 0};
+  while (payoffs.num_stakes < CUBE_MATCH_NUM_STAKES &&
+         (1 << payoffs.num_stakes) < cube_limit) {
+    payoffs.num_stakes++;
+  }
+  CubeMatchWindows tied_windows;
+  for (int points_needed = 1; points_needed <= target; points_needed++) {
+    const int need_idx = points_needed - 1;
+    const int other_need_idx = num_needs - 1 - need_idx;
+    // With the match tied the players have the same windows.
+    CubeMatchWindows *other_windows = other_need_idx == need_idx
+                                          ? &tied_windows
+                                          : &scores->windows[other_need_idx];
+    double win_chance;
+    if (is_crawford_ahead && points_needed == 1) {
+      cube_match_windows_reset(&scores->windows[need_idx]);
+      cube_match_windows_reset(other_windows);
+      win_chance = cube_match_get_listed_win_chance(target, points_needed,
+                                                    is_crawford_ahead);
+    } else {
+      for (int stake_idx = 0; stake_idx <= CUBE_MATCH_NUM_STAKES; stake_idx++) {
+        payoffs.wins[stake_idx] = cube_match_get_listed_win_chance(
+            target, points_needed - (1 << stake_idx), is_crawford_ahead);
+        payoffs.losses[stake_idx] = cube_match_get_listed_win_chance(
+            target, points_needed + (1 << stake_idx), is_crawford_ahead);
+      }
+      win_chance = cube_match_model_solve(
+          model, &payoffs,
+          (CubeMatchWindows *[2]){&scores->windows[need_idx], other_windows});
+    }
+    scores->win_chances[other_need_idx] = 1.0 - win_chance;
+    scores->win_chances[need_idx] = win_chance;
+  }
+}
+
+static void cube_match_scores_destroy(const CubeMatchScores *scores) {
+  free(scores->windows);
+  free(scores->win_chances);
+}
+
+CubeMatchStrategy *cube_match_strategy_create(const CubeMatch *match,
+                                              const int cube_limit) {
   CubeMatchStrategy *match_strategy = malloc_or_die(sizeof(CubeMatchStrategy));
-  match_strategy->target = target;
-  match_strategy->match_windows =
-      malloc_or_die(sizeof(CubeMatchWindows) * (size_t)num_needs);
-  match_strategy->win_chances =
-      malloc_or_die(sizeof(double) * (size_t)num_needs);
+  match_strategy->target = match->target;
   CubeMatchModel *model = calloc_or_die(1, sizeof(CubeMatchModel));
   cube_match_model_init(model);
 
@@ -361,31 +452,13 @@ CubeMatchStrategy *cube_match_strategy_create(const int target,
       model, &payoffs,
       (CubeMatchWindows *[2]){&match_strategy->points_windows, &other_windows});
 
-  payoffs.num_stakes = 0;
-  while (payoffs.num_stakes < CUBE_MATCH_NUM_STAKES &&
-         (1 << payoffs.num_stakes) < cube_limit) {
-    payoffs.num_stakes++;
-  }
-  for (int points_needed = 1; points_needed <= target; points_needed++) {
-    for (int stake_idx = 0; stake_idx <= CUBE_MATCH_NUM_STAKES; stake_idx++) {
-      payoffs.wins[stake_idx] = cube_match_get_listed_win_chance(
-          target, points_needed - (1 << stake_idx));
-      payoffs.losses[stake_idx] = cube_match_get_listed_win_chance(
-          target, points_needed + (1 << stake_idx));
-    }
-    const int need_idx = points_needed - 1;
-    const int other_need_idx = num_needs - 1 - need_idx;
-    // With the match tied the players have the same windows.
-    CubeMatchWindows *other_match_windows =
-        other_need_idx == need_idx
-            ? &other_windows
-            : &match_strategy->match_windows[other_need_idx];
-    const double win_chance = cube_match_model_solve(
-        model, &payoffs,
-        (CubeMatchWindows *[2]){&match_strategy->match_windows[need_idx],
-                                other_match_windows});
-    match_strategy->win_chances[other_need_idx] = 1.0 - win_chance;
-    match_strategy->win_chances[need_idx] = win_chance;
+  cube_match_scores_create(&match_strategy->scores, model, match->target,
+                           cube_limit, /*is_crawford_ahead=*/false);
+  match_strategy->crawford_scores = (CubeMatchScores){0};
+  if (match->crawford != CUBE_CRAWFORD_OFF) {
+    cube_match_scores_create(&match_strategy->crawford_scores, model,
+                             match->target, cube_limit,
+                             /*is_crawford_ahead=*/true);
   }
   free(model);
   return match_strategy;
@@ -395,29 +468,41 @@ void cube_match_strategy_destroy(CubeMatchStrategy *match_strategy) {
   if (match_strategy == NULL) {
     return;
   }
-  free(match_strategy->match_windows);
-  free(match_strategy->win_chances);
+  cube_match_scores_destroy(&match_strategy->scores);
+  cube_match_scores_destroy(&match_strategy->crawford_scores);
   free(match_strategy);
 }
 
-int cube_match_strategy_get_target(const CubeMatchStrategy *match_strategy) {
-  return match_strategy->target;
+bool cube_match_strategy_is_for(const CubeMatchStrategy *match_strategy,
+                                const CubeMatch *match) {
+  return match_strategy->target == match->target &&
+         (match_strategy->crawford_scores.windows != NULL) ==
+             (match->crawford != CUBE_CRAWFORD_OFF);
+}
+
+static const CubeMatchScores *
+cube_match_strategy_get_scores(const CubeMatchStrategy *match_strategy,
+                               const CubeMatch *match) {
+  return match->crawford == CUBE_CRAWFORD_AHEAD
+             ? &match_strategy->crawford_scores
+             : &match_strategy->scores;
 }
 
 double
 cube_match_strategy_get_win_chance(const CubeMatchStrategy *match_strategy,
-                                   const int points_needed) {
-  if (points_needed <= 0) {
-    return 1.0;
+                                   const CubeMatch *match,
+                                   const int player_index) {
+  const int winner_index = cube_match_get_winner(match);
+  if (winner_index != CUBE_NO_PLAYER) {
+    return winner_index == player_index ? 1.0 : 0.0;
   }
-  if (points_needed >= 2 * match_strategy->target) {
-    return 0.0;
-  }
-  return match_strategy->win_chances[points_needed - 1];
+  return cube_match_strategy_get_scores(match_strategy, match)
+      ->win_chances[cube_match_get_points_needed(match, player_index) - 1];
 }
 
 void cube_match_strategy_get_double(const CubeMatchStrategy *match_strategy,
-                                    const int points_needed,
+                                    const CubeMatch *match,
+                                    const int doubler_index,
                                     const int stake_idx, const int bag_letters,
                                     CubeMatchDouble *match_double) {
   *match_double = (CubeMatchDouble){.type = CUBE_MATCH_DOUBLE_NEVER,
@@ -431,8 +516,10 @@ void cube_match_strategy_get_double(const CubeMatchStrategy *match_strategy,
       round((bag_letters + CUBE_MATCH_RACK_TILES) / CUBE_MATCH_TILES_PER_TURN);
   const int turn_idx =
       (int)fmin(fmax(turns_left, 1.0), CUBE_MATCH_MAX_TURNS) - 1;
+  const int need_idx = cube_match_get_points_needed(match, doubler_index) - 1;
   const CubeMatchWindow *window =
-      &match_strategy->match_windows[points_needed - 1]
+      &cube_match_strategy_get_scores(match_strategy, match)
+           ->windows[need_idx]
            .windows[turn_idx][stake_idx];
   const CubeMatchWindow *points_window =
       &match_strategy->points_windows

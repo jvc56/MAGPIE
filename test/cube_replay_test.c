@@ -141,8 +141,7 @@ static void follow_game(const FollowedGame *followed_game, const int turn_idx,
       cube_match_add_points(&match, p0_points);
       outcome->p0_match_win_chance +=
           chance * cube_match_strategy_get_win_chance(
-                       followed_game->match_strategy,
-                       cube_match_get_points_needed(&match, 0));
+                       followed_game->match_strategy, &match, 0);
     }
     outcome->declined += cube->offer == CUBE_OFFER_DECLINED ? chance : 0.0;
     return;
@@ -161,10 +160,9 @@ static void follow_game(const FollowedGame *followed_game, const int turn_idx,
       while ((1 << stake_idx) < cube->value) {
         stake_idx++;
       }
-      cube_match_strategy_get_double(
-          followed_game->match_strategy,
-          cube_match_get_points_needed(&cube->match, player_index), stake_idx,
-          chances->bag_letters, &match_double);
+      cube_match_strategy_get_double(followed_game->match_strategy,
+                                     &cube->match, player_index, stake_idx,
+                                     chances->bag_letters, &match_double);
       match_double_or_null = &match_double;
     }
     doubled = cube_style_get_double_probability(
@@ -204,7 +202,7 @@ static void test_cube_replay_outcomes(const CubeMatch *match) {
   XoshiroPRNG *prng = prng_create(11);
   const bool is_match = match->target != CUBE_MATCH_OFF;
   CubeMatchStrategy *match_strategy =
-      is_match ? cube_match_strategy_create(match->target, 64) : NULL;
+      is_match ? cube_match_strategy_create(match, 64) : NULL;
   CubeReplay *cube_replay =
       cube_replay_create(&style_list, match, match_strategy);
   double most_doubles = 0.0;
@@ -260,7 +258,11 @@ static void test_cube_replay_outcomes(const CubeMatch *match) {
     }
   }
   // The games did have redoubles.
-  assert(most_doubles > 1.5);
+  if (cube_match_is_crawford_game(match)) {
+    assert(most_doubles == 0.0);
+  } else {
+    assert(most_doubles > 1.5);
+  }
 
   // The eager players double on every turn that lets them, up to the limit.
   cube_replay_reset(cube_replay);
@@ -274,9 +276,10 @@ static void test_cube_replay_outcomes(const CubeMatch *match) {
   CubeReplayOutcome outcome;
   cube_replay_get_outcome(cube_replay, CUBE_MAX_LIMIT, (int[2]){3, 3}, -1.0,
                           &outcome);
-  assert(outcome.p0_points == -CUBE_MAX_LIMIT);
+  const bool may_double = !cube_match_is_crawford_game(match);
+  assert(outcome.p0_points == (may_double ? -CUBE_MAX_LIMIT : -1));
   assert(outcome.num_accepted[0] + outcome.num_accepted[1] ==
-         CUBE_REPLAY_NUM_STAKES - 1);
+         (may_double ? CUBE_REPLAY_NUM_STAKES - 1 : 0));
   cube_replay_destroy(cube_replay);
   cube_match_strategy_destroy(match_strategy);
   prng_destroy(prng);
@@ -378,5 +381,12 @@ void test_cube_replay(void) {
   test_cube_replay_outcomes(&(CubeMatch){.target = CUBE_MATCH_OFF});
   test_cube_replay_outcomes(&(CubeMatch){.target = 5, .p0_score = -2});
   test_cube_replay_outcomes(&(CubeMatch){.target = 3, .p0_score = 2});
+  // Before, in and after the Crawford game.
+  test_cube_replay_outcomes(&(CubeMatch){
+      .target = 4, .p0_score = 2, .crawford = CUBE_CRAWFORD_AHEAD});
+  test_cube_replay_outcomes(&(CubeMatch){
+      .target = 4, .p0_score = -3, .crawford = CUBE_CRAWFORD_AHEAD});
+  test_cube_replay_outcomes(&(CubeMatch){
+      .target = 4, .p0_score = -3, .crawford = CUBE_CRAWFORD_PLAYED});
   test_cube_styles_recorder();
 }

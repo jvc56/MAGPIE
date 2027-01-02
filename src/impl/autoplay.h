@@ -130,6 +130,7 @@ typedef struct AutoplayArgs {
   // each match; or for the cubestyles recorder before each game. Its strategy
   // is NULL without a match.
   CubeMatch cube_match;
+  cube_match_start_t cube_match_start;
   const CubeMatchStrategy *cube_match_strategy;
   CubeStyleList replay_cube_styles;
   // Whether each player plays the opening book's best play on turn 0 (-book1,

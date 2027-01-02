@@ -704,6 +704,14 @@ MAGPIE doubles and accepts by the score, which matters most near the end. A play
 who needs 1 point never doubles, since a point is enough. Their opponent, who loses
 the match with any loss, doubles at once. `-cubeplayer points` ignores the score.
 
+`-crawford on` adds backgammon's Crawford rule: the first game that starts with a
+player needing 1 point has no doubling. To go on with a match that has had that game,
+use `-crawford played`.
+
+The players take turns to go first, and with `-matchstart draw` it is by chance. Player
+1 always goes first, so `newgame` switches the names, and the sign of the score, when
+the other player is next. Settings such as `-cubeplayer1` stay with the seat.
+
 With `-match`, `autoplay games` plays matches, each from the score of `-matchscore`,
 and counts those each player wins. Each thread plays its own, and those that aren't
 over when the games run out don't count. `autoplay cubestyles` takes every game as

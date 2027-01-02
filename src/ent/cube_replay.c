@@ -90,8 +90,7 @@ void cube_replay_add_turn(CubeReplay *cube_replay, const int player_index,
     CubeMatchDouble match_double;
     if (cube_replay->match_strategy != NULL) {
       cube_match_strategy_get_double(
-          cube_replay->match_strategy,
-          cube_match_get_points_needed(&cube_replay->match, player_index),
+          cube_replay->match_strategy, &cube_replay->match, player_index,
           decision_idx, chances->bag_letters, &match_double);
     }
     const CubeMatchDouble *match_double_or_null =
@@ -119,11 +118,11 @@ static void cube_replay_add_result(const CubeReplay *cube_replay,
   outcome->stakes[stake_idx] += chance;
   outcome->p0_points += chance * p0_points;
   if (cube_replay->match_strategy != NULL) {
+    CubeMatch match = cube_replay->match;
+    cube_match_add_points(&match, p0_points);
     outcome->p0_match_win_chance +=
-        chance *
-        cube_match_strategy_get_win_chance(
-            cube_replay->match_strategy,
-            cube_match_get_points_needed(&cube_replay->match, 0) - p0_points);
+        chance * cube_match_strategy_get_win_chance(cube_replay->match_strategy,
+                                                    &match, 0);
   }
 }
 
@@ -137,7 +136,8 @@ void cube_replay_get_outcome(const CubeReplay *cube_replay,
   double chances[CUBE_REPLAY_NUM_STAKES][CUBE_REPLAY_NUM_PLACES] = {{0.0}};
   chances[0][CUBE_REPLAY_IN_THE_MIDDLE] = 1.0;
   int max_stake_idx = 0;
-  while ((1 << max_stake_idx) < cube_limit) {
+  while (!cube_match_is_crawford_game(&cube_replay->match) &&
+         (1 << max_stake_idx) < cube_limit) {
     max_stake_idx++;
   }
   for (int turn_idx = 0; turn_idx < cube_replay->num_turns; turn_idx++) {

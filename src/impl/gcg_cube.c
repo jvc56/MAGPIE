@@ -14,6 +14,9 @@
 #define GCG_CUBE_PREFIX "cube: "
 #define GCG_CUBE_LIMIT "limit "
 #define GCG_CUBE_MATCH ", match to "
+#define GCG_CUBE_CRAWFORD_AHEAD ", Crawford game ahead"
+#define GCG_CUBE_CRAWFORD_GAME ", Crawford game"
+#define GCG_CUBE_CRAWFORD_PLAYED ", Crawford game played"
 #define GCG_CUBE_SCORE ", score "
 #define GCG_CUBE_DOUBLED "doubled to "
 #define GCG_CUBE_ACCEPTED ", accepted"
@@ -53,6 +56,15 @@ static void add_last_offer(StringBuilder *gcg_sb, const GameHistory *history,
   string_builder_add_string(gcg_sb, "\n");
 }
 
+// For a match that has a Crawford game.
+static const char *get_crawford_suffix(const CubeMatch *match) {
+  if (match->crawford == CUBE_CRAWFORD_PLAYED) {
+    return GCG_CUBE_CRAWFORD_PLAYED;
+  }
+  return cube_match_is_crawford_game(match) ? GCG_CUBE_CRAWFORD_GAME
+                                            : GCG_CUBE_CRAWFORD_AHEAD;
+}
+
 void gcg_cube_add_header(StringBuilder *gcg_sb, const GameHistory *history) {
   const int limit = game_history_get_cube_limit(history);
   if (limit == CUBE_LIMIT_OFF) {
@@ -65,6 +77,9 @@ void gcg_cube_add_header(StringBuilder *gcg_sb, const GameHistory *history) {
     string_builder_add_formatted_string(gcg_sb, "%s%d%s%d", GCG_CUBE_MATCH,
                                         match->target, GCG_CUBE_SCORE,
                                         match->p0_score);
+    if (match->crawford != CUBE_CRAWFORD_OFF) {
+      string_builder_add_string(gcg_sb, get_crawford_suffix(match));
+    }
   }
   string_builder_add_string(gcg_sb, "\n");
   if (game_history_get_num_events(history) == 0 &&
@@ -139,13 +154,20 @@ static bool read_match(const char *text, CubeMatch *match) {
     return false;
   }
   const bool is_negative = skip_prefix(&text, "-");
-  if (!read_value(&text, &match->p0_score) || *text != '\0') {
+  if (!read_value(&text, &match->p0_score)) {
     return false;
   }
   if (is_negative) {
     match->p0_score = -match->p0_score;
   }
-  return true;
+  if (*text == '\0') {
+    return true;
+  }
+  match->crawford = strings_equal(text, GCG_CUBE_CRAWFORD_PLAYED)
+                        ? CUBE_CRAWFORD_PLAYED
+                        : CUBE_CRAWFORD_AHEAD;
+  // The score says whether this is the Crawford game.
+  return strings_equal(text, get_crawford_suffix(match));
 }
 
 static GCGCubeLine parse_cube_line(const GameHistory *history,
@@ -302,6 +324,7 @@ void gcg_cube_read(GameHistory *history, const Game *game,
 
   Cube cube;
   cube_reset(&cube, cube_line.value);
+  cube.match = cube_line.match;
   const int num_events = game_history_get_num_events(history);
   GCGCubeLine last_offer = {.type = GCG_CUBE_LINE_NONE};
   if (num_events == 0) {

@@ -2,6 +2,8 @@
 // match N GAMES TRAIN STRATEGY.tab ITERS OUTER: prints the model's chance of winning the match at each score (model
 // equities), and then, per score, the chance with the strategies trained for that score (T), and what playing for points
 // (money) and the method of src/ent/cube_match_strategy.c (map) lose against them. With ITERS 0, only the model's.
+// With CRAWFORD=1 in the environment, the later lines are for a match whose Crawford game is still to come: the first
+// game in which a player needs 1 point, which has no doubling. They leave out needing 1.
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -82,16 +84,22 @@ static double train(int a, int iters, Tabs *s, Tabs *avg, const Pol *PA) { const
   for (int it = 1; it <= iters; it++) { const double eps = PA ? 0 : fmax(.003, .02 * (1 - 3.0 * it / iters)); run(&A, &B, eps, it & 15, 16, 1); const double wt = it > iters / 2 ? it : 0, disc = 1 - 1.5 / (it + 1); tot += wt;
     for (int z = PA ? 1 : 0; z < 2; z++) for (int y = 0; y < 2; y++) for (int L = 0; L < nl; L++) { float *p = y ? s->c[z][L] : s->d[z][L], *m = y ? avg->c[z][L] : avg->d[z][L], *u = q[z][y][0][L], *v = q[z][y][1][L]; for (int k = 0; k < NB; k++) { double r = 0; for (int i = 0; i < NT; i++) r += buf[i][z * 2 + y][L * NB + k]; m[k] += wt * p[k]; u[k] = fmax(0, u[k] * disc + r * (1 - p[k])); v[k] = fmax(0, v[k] * disc - r * p[k]); if (u[k] + v[k] > 0) p[k] = u[k] / (u[k] + v[k]); } } }
   for (int z = 0; z < 2; z++) for (int y = 0; y < 2; y++) for (int L = 0; L < nl; L++) { float *m = y ? avg->c[z][L] : avg->d[z][L]; for (int k = 0; k < NB; k++) m[k] /= tot; } return 0; }
+static int A0 = 1; // the least points needed of the scores to solve
+// The Crawford game is even, and the cube is back after it.
+static void crawford(void) { A0 = 2; E[1] = (1 + E[2]) / 2; E[N2 - 1] = 1 - E[1]; }
 int main(int c, char **v) { const int n = atoi(v[1]); load(v[3], atoi(v[2])); size_t z; float *m = rd(v[4], &z, 0); memcpy(MT, m, sizeof MT); const int iters = atoi(v[5]), outer = atoi(v[6]); SLOPE = c > 7 ? atof(v[7]) : 2; if (c > 8) TPT = atof(v[8]); if (c > 9) MINW = atof(v[9]); N2 = 2 * n; MONEY = 1; model(n, MW); MONEY = 0; printf("money windows by turns left"); for (int k = 1; k <= K; k += 3) printf(" %d: %.2f-%.2f/%.2f-%.2f", k, 1/(1+exp(-MW[0].ld[k][0])), 1/(1+exp(-MW[0].lc[k][0])), 1/(1+exp(-MW[0].ld[k][1])), 1/(1+exp(-MW[0].lc[k][1]))); puts(""); for (int i = 0; i < NT; i++) for (int k = 0; k < 4; k++) buf[i][k] = malloc(4 * NB * NL);
   for (int a = 0; a <= N2; a++) E[a] = 1 - (double)a / N2; E[n] = .5; static Tabs *s, *avg; s = malloc(sizeof(Tabs) * (n + 1)); avg = malloc(sizeof(Tabs) * (n + 1));
   for (int k = 0; k < 300; k++) for (int a = 1; a < n; a++) { Win w[2]; model(a, w); E[a] = w[0].e; E[N2 - a] = 1 - E[a]; }
-  printf("model equities:"); for (int a = 1; a <= n; a++) printf(" %.5f", E[a]); puts(""); if (getenv("KEEP")) goto skip;
-  for (int k = 0; k < 60; k++) for (int a = 1; a < n; a++) { Pol A, B; mkpol(&A, 1, a); mkpol(&B, 1, N2 - a); E[a] = run(&A, &B, 0, k & 63, 64, 0); E[N2 - a] = 1 - E[a]; }
+  printf("model equities:"); for (int a = 1; a <= n; a++) printf(" %.5f", E[a]); puts("");
+  if (getenv("CRAWFORD") && n > 2) { static double live[512]; memcpy(live, E, sizeof live); crawford(); for (int k = 0; k < 300; k++) for (int a = 2; a < n; a++) { Win w[2]; model(a, w); E[a] = w[0].e; E[N2 - a] = 1 - E[a]; }
+    printf("model equities before the Crawford game:"); for (int a = 1; a <= n; a++) printf(" %.5f", E[a]); puts(""); fflush(stdout); if (!iters) return 0;
+    memcpy(E, live, sizeof live); for (int k = 0; k < 60; k++) for (int a = 1; a < n; a++) { Pol A, B; mkpol(&A, 1, a); mkpol(&B, 1, N2 - a); E[a] = run(&A, &B, 0, k & 63, 64, 0); E[N2 - a] = 1 - E[a]; } crawford(); } if (getenv("KEEP")) goto skip;
+  for (int k = 0; k < 60; k++) for (int a = A0; a < n; a++) { Pol A, B; mkpol(&A, 1, a); mkpol(&B, 1, N2 - a); E[a] = run(&A, &B, 0, k & 63, 64, 0); E[N2 - a] = 1 - E[a]; }
 skip: printf("window map's equities:"); for (int a = 1; a <= n; a++) printf(" %.4f", E[a]); puts(""); fflush(stdout);
-  for (int a = 1; a <= n && iters; a++) init(s + a, a);
-  for (int o = 0; o < outer && iters; o++) { for (int a = 1; a <= n; a++) train(a, iters, s + a, avg + a, 0); for (int k = 0; k < 30; k++) for (int a = 1; a < n; a++) { Pol A = {2, a, avg[a].d[0], avg[a].c[0]}, B = {2, N2 - a, avg[a].d[1], avg[a].c[1]}; E[a] = run(&A, &B, 0, k & 31, 32, 0); E[N2 - a] = 1 - E[a]; } 
+  for (int a = A0; a <= n && iters; a++) init(s + a, a);
+  for (int o = 0; o < outer && iters; o++) { for (int a = A0; a <= n; a++) train(a, iters, s + a, avg + a, 0); for (int k = 0; k < 30; k++) for (int a = A0; a < n; a++) { Pol A = {2, a, avg[a].d[0], avg[a].c[0]}, B = {2, N2 - a, avg[a].d[1], avg[a].c[1]}; E[a] = run(&A, &B, 0, k & 31, 32, 0); E[N2 - a] = 1 - E[a]; } 
     printf("trained equities %d:", o); for (int a = 1; a <= n; a++) printf(" %.4f", E[a]); puts(""); fflush(stdout); }
   if (getenv("SHOW")) { int sa = atoi(getenv("SHOW")), z = atoi(getenv("SEAT")), L = atoi(getenv("LEV")); for (int y = 0; y < 2; y++) for (int b = 2; b < NBG; b += 5) { printf("%s, bag %g, rows public p of the doubler, columns own-rack shift -1.25..1.25\n", y ? "accept" : "double", BGN[b]); for (int i = 6; i < NP - 4; i += 2) { const int zz = y ? 1 - z : z; printf("%.2f ", 1 / (1 + exp(4 - (double)i / ST))); for (int r = 4; r < 15; r++) printf(" %.2f", (y ? avg[sa].c[zz][L] : avg[sa].d[zz][L])[(b * NP + i) * NR + r]); puts(""); } } }
-  for (int a = 1; a <= n && iters; a++) { Pol A = {2, a, avg[a].d[0], avg[a].c[0]}, B = {2, N2 - a, avg[a].d[1], avg[a].c[1]}, W0, W1, M0, M1; mkpol(&W0, 1, a); mkpol(&W1, 1, N2 - a); mkpol(&M0, 0, a); mkpol(&M1, 0, N2 - a); const double t = run(&A, &B, 0, 0, 1, 0);
+  for (int a = A0; a <= n && iters; a++) { Pol A = {2, a, avg[a].d[0], avg[a].c[0]}, B = {2, N2 - a, avg[a].d[1], avg[a].c[1]}, W0, W1, M0, M1; mkpol(&W0, 1, a); mkpol(&W1, 1, N2 - a); mkpol(&M0, 0, a); mkpol(&M1, 0, N2 - a); const double t = run(&A, &B, 0, 0, 1, 0);
     printf("needs %2d v %2d  T %.4f  loses, needing a: money %+.4f map %+.4f   needing b: money %+.4f map %+.4f   map v money %+.4f %+.4f\n", a, N2 - a, t, run(&M0, &B, 0, 0, 1, 0) - t, run(&W0, &B, 0, 0, 1, 0) - t, t - run(&A, &M1, 0, 0, 1, 0), t - run(&A, &W1, 0, 0, 1, 0), run(&W0, &M1, 0, 0, 1, 0) - t, t - run(&M0, &W1, 0, 0, 1, 0)); fflush(stdout); }
   return 0; }

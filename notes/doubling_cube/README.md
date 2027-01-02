@@ -104,6 +104,10 @@ For a match to 10, by the points the player needs, in percent:
 
 In a match to 3 the method loses at most 0.2, and in one to 5 at most 0.1.
 
+With `CRAWFORD=1` in the environment it does the same for before a Crawford game. There
+the method loses at most 0.4 in a match to 3, at 3 v 3, 0.1 in one to 5 and 0.1 in one to
+10, and playing for points up to 2.0, 4.7 and 5.4.
+
 - The trained players are only as good as their tables and about 200 rounds of
   training, so differences of 0.1 mean little. They were measured on the games they
   were trained on, and aren't trained to beat the method.
@@ -111,7 +115,9 @@ In a match to 3 the method loses at most 0.2, and in one to 5 at most 0.1.
   model. It lost much more when a player needs 2 and the other 4, as it knew nothing
   of the redouble that costs the other nothing.
 - The start of its output has the chances that `CUBE_MATCH_WIN_CHANCES` lists. For a
-  match to 14, (1 - chance) times 2 * 15.108 gives `CUBE_MATCH_COUNTED_NEEDS`.
+  match to 14, (1 - chance) times 2 * 15.108 gives `CUBE_MATCH_COUNTED_NEEDS`. Before a
+  Crawford game it is 2 * 14.73, and for a match to 20 the formula is then off by at
+  most 0.0003.
 
 `match 10 20000 data/train data/strategy.tab 200 1` takes about 10 seconds.
 

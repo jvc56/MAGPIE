@@ -552,6 +552,8 @@ void pat_postgen_prebroadcast_func(void *data) {
 
 typedef struct AutoplayWorker {
   int worker_index;
+  // The games, or pairs of games, that the worker has played in matches.
+  int num_match_games;
   AutoplayArgs args;
   AutoplayResults *autoplay_results;
   AutoplaySharedData *shared_data;
@@ -661,6 +663,7 @@ AutoplayWorker *autoplay_worker_create(const AutoplayArgs *args,
     sim_args->belief_sim = autoplay_worker->belief_sim;
   }
   autoplay_worker->worker_index = worker_index;
+  autoplay_worker->num_match_games = 0;
   autoplay_worker->autoplay_results =
       autoplay_results_create_empty_copy(target);
   autoplay_worker->prng = NULL;
@@ -1876,11 +1879,29 @@ void autoplay_add_game(AutoplayWorker *autoplay_worker,
   }
 }
 
+// Who goes first in the next game, or the first of a pair. In a pair's second
+// game it is the other player, so that both games' matches follow the rule.
+static int
+autoplay_worker_get_starting_player(AutoplayWorker *autoplay_worker,
+                                    const AutoplayIterOutput *iter_output) {
+  const AutoplayArgs *args = &autoplay_worker->args;
+  if (args->cube_limit == CUBE_LIMIT_OFF ||
+      args->cube_match.target == CUBE_MATCH_OFF) {
+    return (int)(iter_output->iter_count % 2);
+  }
+  if (args->cube_match_start == CUBE_MATCH_START_DRAW) {
+    return (int)((iter_output->seed >> 32) % 2);
+  }
+  return (autoplay_worker->worker_index + autoplay_worker->num_match_games++) %
+         2;
+}
+
 void play_autoplay_game_or_game_pair(AutoplayWorker *autoplay_worker,
                                      GameRunner *game_runner1,
                                      GameRunner *game_runner2,
                                      const AutoplayIterOutput *iter_output) {
-  const int starting_player_index = (int)(iter_output->iter_count % 2);
+  const int starting_player_index =
+      autoplay_worker_get_starting_player(autoplay_worker, iter_output);
   game_runner_start(autoplay_worker, game_runner1, iter_output,
                     starting_player_index, game_runner2 ? 1 : 0);
   if (game_runner2) {

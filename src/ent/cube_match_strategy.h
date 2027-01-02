@@ -1,6 +1,7 @@
 #ifndef CUBE_MATCH_STRATEGY_H
 #define CUBE_MATCH_STRATEGY_H
 
+#include "cube.h"
 #include <stdbool.h>
 
 // How the score of a match (see CubeMatch in cube.h) changes when to double the
@@ -19,19 +20,24 @@
 
 typedef struct CubeMatchStrategy CubeMatchStrategy;
 
-// For matches to target, from 1 to CUBE_MATCH_MAX_TARGET. It takes a few
-// milliseconds for each point of the target. It never changes afterwards, so
-// threads may share it.
-CubeMatchStrategy *cube_match_strategy_create(int target, int cube_limit);
+// For every score of the match, whose target must not be CUBE_MATCH_OFF. It
+// takes a few milliseconds for each point of the target, or twice that if the
+// match has a Crawford game. It never changes afterwards, so threads may share
+// it.
+CubeMatchStrategy *cube_match_strategy_create(const CubeMatch *match,
+                                              int cube_limit);
 void cube_match_strategy_destroy(CubeMatchStrategy *match_strategy);
 
-int cube_match_strategy_get_target(const CubeMatchStrategy *match_strategy);
+// Whether the strategy is for matches with the target and the Crawford game of
+// match, whatever its score.
+bool cube_match_strategy_is_for(const CubeMatchStrategy *match_strategy,
+                                const CubeMatch *match);
 
-// The chance of winning the match, before a game between equal players, of one
-// who needs points_needed points: 1 if that is 0 or less.
+// player_index's chance of winning the match, before a game between equal
+// players.
 double
 cube_match_strategy_get_win_chance(const CubeMatchStrategy *match_strategy,
-                                   int points_needed);
+                                   const CubeMatch *match, int player_index);
 
 typedef enum {
   CUBE_MATCH_DOUBLE_BY_CHANCE,
@@ -55,11 +61,11 @@ typedef struct CubeMatchDouble {
   double points_accept_to;
 } CubeMatchDouble;
 
-// For a doubler who needs points_needed points, before doubling the stake 1 <<
-// stake_idx, with bag_letters tiles in the bag.
+// For doubler_index in a game at the score of match, before doubling the stake
+// 1 << stake_idx, with bag_letters tiles in the bag.
 void cube_match_strategy_get_double(const CubeMatchStrategy *match_strategy,
-                                    int points_needed, int stake_idx,
-                                    int bag_letters,
+                                    const CubeMatch *match, int doubler_index,
+                                    int stake_idx, int bag_letters,
                                     CubeMatchDouble *match_double);
 
 // How often to double, and how often to accept, as in cube_strategy.h.

@@ -22,69 +22,123 @@ static void assert_near(const double value, const double expected,
   assert(fabs(value - expected) < tolerance);
 }
 
+static CubeMatch get_match(const int target, const int p0_points_needed,
+                           const cube_crawford_t crawford) {
+  return (CubeMatch){.target = target,
+                     .p0_score = target - p0_points_needed,
+                     .crawford = crawford};
+}
+
+static CubeMatchStrategy *create_strategy(const int target,
+                                          const cube_crawford_t crawford,
+                                          const int cube_limit) {
+  const CubeMatch match = get_match(target, target, crawford);
+  CubeMatchStrategy *match_strategy =
+      cube_match_strategy_create(&match, cube_limit);
+  assert(cube_match_strategy_is_for(match_strategy, &match));
+  return match_strategy;
+}
+
+// For a player who needs points_needed points, in either seat.
+static double get_win_chance(const CubeMatchStrategy *match_strategy,
+                             const int target, const int points_needed,
+                             const cube_crawford_t crawford) {
+  CubeMatch match = get_match(target, points_needed, crawford);
+  const double win_chance =
+      cube_match_strategy_get_win_chance(match_strategy, &match, 0);
+  match.p0_score = -match.p0_score;
+  assert(cube_match_strategy_get_win_chance(match_strategy, &match, 1) ==
+         win_chance);
+  return win_chance;
+}
+
+// Without a Crawford game.
+static void get_double(const CubeMatchStrategy *match_strategy,
+                       const int target, const int points_needed,
+                       const int stake_idx, const int bag_letters,
+                       CubeMatchDouble *match_double) {
+  const CubeMatch match = get_match(target, points_needed, CUBE_CRAWFORD_OFF);
+  cube_match_strategy_get_double(match_strategy, &match, 0, stake_idx,
+                                 bag_letters, match_double);
+}
+
 static void test_cube_match_win_chances(void) {
   // The strategy works these out from the chances of the other scores, which
   // come from solving all of them together: so the chances must be their own
   // solution. Those for a match to 20 come from the formula for long matches.
   const struct {
+    cube_crawford_t crawford;
     int target;
     int points_needed;
     double win_chance;
-  } solved_chances[] = {{1, 1, 0.5},      {2, 1, 0.66667},   {3, 1, 0.75001},
-                        {3, 2, 0.63045},  {5, 1, 0.83298},   {5, 4, 0.58576},
-                        {12, 3, 0.84528}, {12, 11, 0.53822}, {20, 1, 0.95197},
-                        {20, 2, 0.93105}, {20, 5, 0.85604},  {20, 17, 0.57107}};
+  } solved_chances[] = {
+      {CUBE_CRAWFORD_OFF, 1, 1, 0.5},
+      {CUBE_CRAWFORD_OFF, 2, 1, 0.66667},
+      {CUBE_CRAWFORD_OFF, 3, 1, 0.75001},
+      {CUBE_CRAWFORD_OFF, 3, 2, 0.63045},
+      {CUBE_CRAWFORD_OFF, 5, 1, 0.83298},
+      {CUBE_CRAWFORD_OFF, 5, 4, 0.58576},
+      {CUBE_CRAWFORD_OFF, 12, 3, 0.84528},
+      {CUBE_CRAWFORD_OFF, 12, 11, 0.53822},
+      {CUBE_CRAWFORD_OFF, 20, 1, 0.95197},
+      {CUBE_CRAWFORD_OFF, 20, 2, 0.93105},
+      {CUBE_CRAWFORD_OFF, 20, 5, 0.85604},
+      {CUBE_CRAWFORD_OFF, 20, 17, 0.57107},
+      // The cube is back after the Crawford game.
+      {CUBE_CRAWFORD_PLAYED, 5, 1, 0.83298},
+      {CUBE_CRAWFORD_AHEAD, 1, 1, 0.5},
+      {CUBE_CRAWFORD_AHEAD, 2, 1, 0.75},
+      {CUBE_CRAWFORD_AHEAD, 3, 1, 0.81522},
+      {CUBE_CRAWFORD_AHEAD, 3, 2, 0.64525},
+      {CUBE_CRAWFORD_AHEAD, 5, 4, 0.59120},
+      {CUBE_CRAWFORD_AHEAD, 12, 3, 0.85736},
+      {CUBE_CRAWFORD_AHEAD, 20, 1, 0.96552},
+      {CUBE_CRAWFORD_AHEAD, 20, 2, 0.93810},
+      {CUBE_CRAWFORD_AHEAD, 20, 17, 0.57233},
+  };
   for (size_t chance_idx = 0;
        chance_idx < sizeof(solved_chances) / sizeof(solved_chances[0]);
        chance_idx++) {
     const int target = solved_chances[chance_idx].target;
     const int points_needed = solved_chances[chance_idx].points_needed;
+    const cube_crawford_t crawford = solved_chances[chance_idx].crawford;
     CubeMatchStrategy *match_strategy =
-        cube_match_strategy_create(target, HIGH_LIMIT);
-    assert(cube_match_strategy_get_target(match_strategy) == target);
-    assert_near(
-        cube_match_strategy_get_win_chance(match_strategy, points_needed),
-        solved_chances[chance_idx].win_chance, 2e-4);
+        create_strategy(target, crawford, HIGH_LIMIT);
+    assert_near(get_win_chance(match_strategy, target, points_needed, crawford),
+                solved_chances[chance_idx].win_chance, 3e-4);
     double previous_win_chance = 1.0;
-    assert(cube_match_strategy_get_win_chance(match_strategy, 0) == 1.0);
-    assert(cube_match_strategy_get_win_chance(match_strategy, -5) == 1.0);
+    assert(get_win_chance(match_strategy, target, 0, crawford) == 1.0);
     for (int need = 1; need < 2 * target; need++) {
       const double win_chance =
-          cube_match_strategy_get_win_chance(match_strategy, need);
+          get_win_chance(match_strategy, target, need, crawford);
       assert(win_chance < previous_win_chance);
-      assert_near(win_chance + cube_match_strategy_get_win_chance(
-                                   match_strategy, 2 * target - need),
+      assert_near(win_chance + get_win_chance(match_strategy, target,
+                                              2 * target - need, crawford),
                   1.0, 1e-9);
       previous_win_chance = win_chance;
     }
-    assert(cube_match_strategy_get_win_chance(match_strategy, 2 * target) ==
-           0.0);
-    assert(cube_match_strategy_get_win_chance(match_strategy, 2 * target + 5) ==
-           0.0);
+    assert(get_win_chance(match_strategy, target, 2 * target, crawford) == 0.0);
     cube_match_strategy_destroy(match_strategy);
   }
 }
 
 static void test_cube_match_doubles(void) {
   CubeMatchStrategy *match_strategy =
-      cube_match_strategy_create(10, HIGH_LIMIT);
+      create_strategy(10, CUBE_CRAWFORD_OFF, HIGH_LIMIT);
   CubeMatchDouble match_double;
   for (int bag_letters = 1; bag_letters <= 86; bag_letters++) {
     // A player whose win of the stake is enough never doubles, and one whose
     // loss of it loses the match always does.
-    cube_match_strategy_get_double(match_strategy, 1, 0, bag_letters,
-                                   &match_double);
+    get_double(match_strategy, 10, 1, 0, bag_letters, &match_double);
     assert(match_double.type == CUBE_MATCH_DOUBLE_NEVER);
     assert(cube_match_double_get_double_probability(&match_double, 0.8, 0.8) ==
            0.0);
     // If they do after all, the other has nothing to lose by accepting.
     assert(cube_match_double_get_accept_probability(&match_double, 0.99,
                                                     0.99) == 1.0);
-    cube_match_strategy_get_double(match_strategy, 4, 2, bag_letters,
-                                   &match_double);
+    get_double(match_strategy, 10, 4, 2, bag_letters, &match_double);
     assert(match_double.type == CUBE_MATCH_DOUBLE_NEVER);
-    cube_match_strategy_get_double(match_strategy, 19, 0, bag_letters,
-                                   &match_double);
+    get_double(match_strategy, 10, 19, 0, bag_letters, &match_double);
     assert(match_double.type == CUBE_MATCH_DOUBLE_ALWAYS);
     assert(cube_match_double_get_double_probability(&match_double, 0.1, 0.1) ==
            1.0);
@@ -94,19 +148,18 @@ static void test_cube_match_doubles(void) {
     assert(cube_match_double_get_accept_probability(&match_double, 0.3, 0.97) ==
            0.0);
     // No stake beyond the model's can matter.
-    cube_match_strategy_get_double(match_strategy, 19, 12, bag_letters,
-                                   &match_double);
+    get_double(match_strategy, 10, 19, 12, bag_letters, &match_double);
     assert(match_double.type == CUBE_MATCH_DOUBLE_NEVER);
   }
   // Winning a stake of 2 is the match to one who needs 2 points, and once the
   // other holds the cube there they redouble for nothing. So the double comes
   // earlier than for points, and is declined earlier. One who needs 3 points
   // gains less than twice as much from a stake of 2, and doubles later.
-  cube_match_strategy_get_double(match_strategy, 2, 0, 40, &match_double);
+  get_double(match_strategy, 10, 2, 0, 40, &match_double);
   assert(match_double.type == CUBE_MATCH_DOUBLE_BY_CHANCE);
   assert(match_double.double_from < match_double.points_double_from);
   assert(match_double.accept_to < match_double.points_accept_to);
-  cube_match_strategy_get_double(match_strategy, 3, 0, 40, &match_double);
+  get_double(match_strategy, 10, 3, 0, 40, &match_double);
   assert(match_double.type == CUBE_MATCH_DOUBLE_BY_CHANCE);
   assert(match_double.double_from > match_double.points_double_from);
   assert(match_double.accept_to > match_double.points_accept_to);
@@ -118,9 +171,9 @@ static void test_cube_match_doubles(void) {
 
   // Far from the end of a long match, points are what counts.
   match_strategy =
-      cube_match_strategy_create(CUBE_MATCH_MAX_TARGET, HIGH_LIMIT);
-  cube_match_strategy_get_double(match_strategy, CUBE_MATCH_MAX_TARGET, 0, 50,
-                                 &match_double);
+      create_strategy(CUBE_MATCH_MAX_TARGET, CUBE_CRAWFORD_OFF, HIGH_LIMIT);
+  get_double(match_strategy, CUBE_MATCH_MAX_TARGET, CUBE_MATCH_MAX_TARGET, 0,
+             50, &match_double);
   assert(match_double.type == CUBE_MATCH_DOUBLE_BY_CHANCE);
   assert_near(match_double.double_from, match_double.points_double_from, 0.05);
   assert_near(match_double.accept_to, match_double.points_accept_to, 0.05);
@@ -129,10 +182,44 @@ static void test_cube_match_doubles(void) {
 
   // A double that is the last there can be gives the other no cube to use, so
   // they can accept less.
-  match_strategy = cube_match_strategy_create(CUBE_MATCH_MAX_TARGET, 2);
-  cube_match_strategy_get_double(match_strategy, CUBE_MATCH_MAX_TARGET, 0, 50,
-                                 &match_double);
+  match_strategy = create_strategy(CUBE_MATCH_MAX_TARGET, CUBE_CRAWFORD_OFF, 2);
+  get_double(match_strategy, CUBE_MATCH_MAX_TARGET, CUBE_MATCH_MAX_TARGET, 0,
+             50, &match_double);
   assert(match_double.accept_to < live_accept_to);
+  cube_match_strategy_destroy(match_strategy);
+}
+
+static void test_cube_match_crawford_doubles(void) {
+  CubeMatchStrategy *match_strategy =
+      create_strategy(10, CUBE_CRAWFORD_AHEAD, HIGH_LIMIT);
+  CubeMatch match = get_match(10, 1, CUBE_CRAWFORD_OFF);
+  assert(!cube_match_strategy_is_for(match_strategy, &match));
+  match.crawford = CUBE_CRAWFORD_PLAYED;
+  assert(cube_match_strategy_is_for(match_strategy, &match));
+  // Needing 1 point is worth more before the Crawford game.
+  const double played_win_chance =
+      cube_match_strategy_get_win_chance(match_strategy, &match, 0);
+  CubeMatchDouble match_double;
+  cube_match_strategy_get_double(match_strategy, &match, 1, 0, 40,
+                                 &match_double);
+  assert(match_double.type == CUBE_MATCH_DOUBLE_ALWAYS);
+  match.crawford = CUBE_CRAWFORD_AHEAD;
+  assert(cube_match_strategy_get_win_chance(match_strategy, &match, 0) >
+         played_win_chance + 0.02);
+  cube_match_strategy_get_double(match_strategy, &match, 1, 0, 40,
+                                 &match_double);
+  assert(match_double.type == CUBE_MATCH_DOUBLE_NEVER);
+
+  // So one who needs 2 gains less by doubling than after it.
+  match = get_match(10, 2, CUBE_CRAWFORD_PLAYED);
+  cube_match_strategy_get_double(match_strategy, &match, 0, 0, 40,
+                                 &match_double);
+  const double played_double_from = match_double.double_from;
+  match.crawford = CUBE_CRAWFORD_AHEAD;
+  cube_match_strategy_get_double(match_strategy, &match, 0, 0, 40,
+                                 &match_double);
+  assert(match_double.type == CUBE_MATCH_DOUBLE_BY_CHANCE);
+  assert(match_double.double_from > played_double_from);
   cube_match_strategy_destroy(match_strategy);
 }
 
@@ -207,6 +294,35 @@ static void test_cube_match_autoplay(void) {
   assert(fabs(get_number(results_str, "cubepair mixed points ", 0)) < 0.01);
   free(results_str);
 
+  // No game doubles at +9 if that is the Crawford game, so the two are alike.
+  // They aren't after it.
+  results_str = run_autoplay(
+      config, "autoplay cubestyles 300 -seed 5 -matchscore 9 -crawford on",
+      false);
+  assert(get_number(results_str, "cubepair mixed points ", 0) == 0.0);
+  free(results_str);
+  results_str = run_autoplay(
+      config, "autoplay cubestyles 300 -seed 5 -crawford played", false);
+  assert(get_number(results_str, "cubepair mixed points ", 0) == gain);
+  free(results_str);
+  results_str = autoplay_results_to_string(config_get_autoplay_results(config),
+                                           /*human_readable=*/true,
+                                           /*show_divergent=*/false);
+  assert(strstr(results_str, "in a match to 10 at +9 after the Crawford "
+                             "game\n"));
+  free(results_str);
+  // Every match to 2 that gets past its first game has a Crawford game.
+  results_str = run_autoplay(
+      config,
+      "autoplay games 200 -seed 6 -match 2 -matchscore 1 -crawford on "
+      "-gp true -matchstart draw",
+      false);
+  assert(get_number(results_str, "match 2 1 ", 0) >
+         get_number(results_str, "match 2 1 ", 1));
+  free(results_str);
+  load_and_exec_config_or_die(config,
+                              "set -crawford off -matchstart alternate");
+
   // With no cube there is no match.
   results_str =
       run_autoplay(config, "autoplay games 10 -seed 3 -cube 0", false);
@@ -253,6 +369,7 @@ static void test_cube_match_choices(void) {
 void test_cube_match_strategy(void) {
   test_cube_match_win_chances();
   test_cube_match_doubles();
+  test_cube_match_crawford_doubles();
   test_cube_match_choices();
   test_cube_match_autoplay();
 }

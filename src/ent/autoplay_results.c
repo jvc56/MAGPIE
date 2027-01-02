@@ -624,6 +624,18 @@ string_builder_add_play_chooser_timing(StringBuilder *sb, const GameData *gd,
       recorder_context->overtime_period_seconds * 1000.0);
 }
 
+// Says where the match's Crawford game is, if it has one.
+static void string_builder_add_crawford(StringBuilder *sb,
+                                        const CubeMatch *cube_match) {
+  if (cube_match->crawford == CUBE_CRAWFORD_PLAYED) {
+    string_builder_add_string(sb, " after the Crawford game");
+  } else if (cube_match_is_crawford_game(cube_match)) {
+    string_builder_add_string(sb, " in the Crawford game");
+  } else if (cube_match->crawford == CUBE_CRAWFORD_AHEAD) {
+    string_builder_add_string(sb, " before the Crawford game");
+  }
+}
+
 // The games' points and doubles. Player 0 is Player 1 to the reader.
 static void string_builder_add_cube_matches(StringBuilder *sb,
                                             const CubeData *cube_data,
@@ -633,6 +645,11 @@ static void string_builder_add_cube_matches(StringBuilder *sb,
   string_builder_add_formatted_string(sb, "Matches to %d", cube_match->target);
   if (cube_match->p0_score != 0) {
     string_builder_add_formatted_string(sb, " from %+d", cube_match->p0_score);
+  }
+  if (cube_match->crawford == CUBE_CRAWFORD_AHEAD) {
+    string_builder_add_string(sb, " with a Crawford game");
+  } else {
+    string_builder_add_crawford(sb, cube_match);
   }
   string_builder_add_formatted_string(sb, ": %" PRIu64 " finished",
                                       num_matches);
@@ -1885,6 +1902,7 @@ static char *cube_styles_data_str(Recorder *recorder,
       string_builder_add_formatted_string(sb, ", in a match to %d at %+d",
                                           cube_match->target,
                                           cube_match->p0_score);
+      string_builder_add_crawford(sb, cube_match);
     }
     string_builder_add_string(sb, "\n\n");
     if (style_list->num_styles > 1) {

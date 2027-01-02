@@ -159,19 +159,17 @@ cube_player_get_match_double(const CubePlayer *cube_player, const Cube *cube,
     return NULL;
   }
   if (cube_player->match_strategy == NULL ||
-      cube_match_strategy_get_target(cube_player->match_strategy) !=
-          cube->match.target) {
-    log_fatal("the cube player isn't set up for a match to %d",
+      !cube_match_strategy_is_for(cube_player->match_strategy, &cube->match)) {
+    log_fatal("the cube player isn't set up for this match to %d",
               cube->match.target);
   }
   int stake_idx = 0;
   while ((1 << stake_idx) < cube->value) {
     stake_idx++;
   }
-  cube_match_strategy_get_double(
-      cube_player->match_strategy,
-      cube_match_get_points_needed(&cube->match, doubler_index), stake_idx,
-      bag_letters, match_double);
+  cube_match_strategy_get_double(cube_player->match_strategy, &cube->match,
+                                 doubler_index, stake_idx, bag_letters,
+                                 match_double);
   return match_double;
 }
 
