@@ -2121,6 +2121,21 @@ static void test_engine_pool_shift(MagpieEngine *engine) {
   generate = second_turn_generate("CSW21");
   assert_pool_shifted_moves(engine, generate, false);
   free(generate);
+  // An exchange that throws in a blank keeps none, by its leave and by its
+  // leave's value.
+  const char *generate_with_blank =
+      "{\"id\":128,\"type\":\"generate\",\"lexicon\":\"CSW24\","
+      "\"eventIndex\":1,\"rack\":\"QUUVVW?\",\"count\":65,\"gcg\":"
+      "\"#character-encoding UTF-8\\n#lexicon CSW24\\n#player1 a A\\n"
+      "#player2 b B\\n>a: AEINRST 8D RETAINS +66 66\\n\"}";
+  free(assert_moves_have_equity_parts(engine, "0", generate_with_blank, false));
+  char *moves_with_blank = engine_request(engine, generate_with_blank);
+  const char *exchange = strstr(moves_with_blank, "\"move\":\"(exch ?UVVW)\"");
+  const char *leave = exchange ? strstr(exchange, "\"leave\":") : NULL;
+  if (!leave || !has_prefix("\"leave\":\"QU\",", leave)) {
+    log_fatal("expected (exch ?UVVW) to leave QU: %s", moves_with_blank);
+  }
+  free(moves_with_blank);
   assert_pool_shifted_moves(
       engine,
       "{\"id\":124,\"type\":\"generate\",\"lexicon\":\"OSPS49\","

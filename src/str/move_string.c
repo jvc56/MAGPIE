@@ -338,8 +338,10 @@ void string_builder_add_move_leave(StringBuilder *sb, const Rack *rack,
                                    const LetterDistribution *ld) {
   Rack leave = *rack;
   const int move_tiles_length = move_get_tiles_length(move);
+  // An exchange has no tile played through, and that letter is its blank.
+  const bool is_exchange = move_get_type(move) == GAME_EVENT_EXCHANGE;
   for (int i = 0; i < move_tiles_length; i++) {
-    if (move_get_tile(move, i) != PLAYED_THROUGH_MARKER) {
+    if (move_get_tile(move, i) != PLAYED_THROUGH_MARKER || is_exchange) {
       if (get_is_blanked(move_get_tile(move, i))) {
         rack_take_letter(&leave, BLANK_MACHINE_LETTER);
       } else {
