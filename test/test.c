@@ -378,11 +378,58 @@ static TestEntry on_demand_test_table[] = {
     {NULL, NULL} // Sentinel value to mark end of array
 };
 
-void run_all(void) {
-  for (int i = 0; test_table[i].name != NULL; ++i) {
-    printf("Running test %s\n", test_table[i].name);
-    test_table[i].func();
+// The suite of a 21x21 build.
+static TestEntry super_test_table[] = {
+    {"bitrack", test_bit_rack},
+    {"bigwmp", test_big_wmp},
+    {"bigbuild", test_big_build},
+    {"wordmapmovegen", test_wordmap_movegen},
+    {"smallmoves", test_rack_size_small_moves},
+    {"superlayout", test_board_layout_super},
+    {"patdefaultclasses", test_pat_rollout_default_classes},
+    {"browsergame", test_browser_game},
+    {"census", test_census},
+    {"censusrollout", test_census_rollout},
+    {"scorelesschallenge", test_scoreless_challenge},
+    {"endgamerack", test_endgame_rack},
+    {NULL, NULL} // Sentinel value to mark end of array
+};
+
+// The shipped KLV and WMP files and the expected values in the standard
+// suite assume DEFAULT_RACK_SIZE tiles, so other rack sizes run a reduced
+// set. rack_size_test.c holds the tests written for this purpose: every
+// expectation there is derived from RACK_SIZE (combination offsets, BitRack
+// counts, EncodedRack round trips, LeaveMap indexing). bitrack, wmp and rvt
+// are standard tests that happen to be rack-size-generic and pass at 2-8.
+//
+// The standard endgame tests are left out, as their positions hold racks of
+// DEFAULT_RACK_SIZE; endgame_rack_test.c has those for any rack size, and
+// rack_size_test.c checks that a small move holds a play of RACK_SIZE tiles.
+static TestEntry rack_size_test_table[] = {
+    {"racksize", test_rack_size},
+    {"endgamerack", test_endgame_rack},
+    {"bitrack", test_bit_rack},
+    {"wmp", test_wmp},
+    {"rvt", test_rack_value_table},
+    {NULL, NULL} // Sentinel value to mark end of array
+};
+
+static void run_all(const TestEntry *table) {
+  for (int test_idx = 0; table[test_idx].name != NULL; ++test_idx) {
+    printf("Running test %s\n", table[test_idx].name);
+    table[test_idx].func();
   }
+}
+
+// Runs `name` if `table` has it, and returns whether it does.
+static bool run_table_test(const TestEntry *table, const char *name) {
+  for (int test_idx = 0; table[test_idx].name != NULL; ++test_idx) {
+    if (strcmp(name, table[test_idx].name) == 0) {
+      table[test_idx].func();
+      return true;
+    }
+  }
+  return false;
 }
 
 void run_test(const char *subtest) {
@@ -398,18 +445,11 @@ void run_test(const char *subtest) {
     test_xs_data_paths(subtest + strlen("xsdata:"));
     return;
   }
-  for (int i = 0; test_table[i].name != NULL; ++i) {
-    if (strcmp(subtest, test_table[i].name) == 0) {
-      test_table[i].func();
-      return;
-    }
-  }
-  // Check on-demand tests (not run by run_all)
-  for (int i = 0; on_demand_test_table[i].name != NULL; ++i) {
-    if (strcmp(subtest, on_demand_test_table[i].name) == 0) {
-      on_demand_test_table[i].func();
-      return;
-    }
+  // The tests outside test_table run only when named.
+  if (run_table_test(test_table, subtest) ||
+      run_table_test(super_test_table, subtest) ||
+      run_table_test(on_demand_test_table, subtest)) {
+    return;
   }
   if (has_prefix("pattablecheck:", subtest)) {
     pat_run_through_table_check(subtest + strlen("pattablecheck:"));
@@ -442,40 +482,6 @@ void run_test(const char *subtest) {
   log_fatal("unrecognized test: %s\n", subtest);
 }
 
-// endgamerack is left out, as its brute force takes minutes with sanitizers. CI
-// names it for the 21x21 release tests alone.
-void run_all_super(void) {
-  test_bit_rack();
-  test_big_wmp();
-  test_big_build();
-  test_wordmap_movegen();
-  test_rack_size_small_moves();
-  test_board_layout_super();
-  test_pat_rollout_default_classes();
-  test_browser_game();
-  test_census();
-  test_census_rollout();
-  test_scoreless_challenge();
-}
-
-// The shipped KLV and WMP files and the expected values in the standard
-// suite assume DEFAULT_RACK_SIZE tiles, so other rack sizes run a reduced
-// set. rack_size_test.c holds the tests written for this purpose: every
-// expectation there is derived from RACK_SIZE (combination offsets, BitRack
-// counts, EncodedRack round trips, LeaveMap indexing). bitrack, wmp and rvt
-// are standard tests that happen to be rack-size-generic and pass at 2-8.
-//
-// The standard endgame tests are left out, as their positions hold racks of
-// DEFAULT_RACK_SIZE; endgame_rack_test.c has those for any rack size, and
-// rack_size_test.c checks that a small move holds a play of RACK_SIZE tiles.
-void run_all_rack_size(void) {
-  test_rack_size();
-  test_endgame_rack();
-  test_bit_rack();
-  test_wmp();
-  test_rack_value_table();
-}
-
 int main(int argc, char *argv[]) {
   cterm_init();
   cterm_disable_error_dialogs();
@@ -488,49 +494,25 @@ int main(int argc, char *argv[]) {
   // NOLINTNEXTLINE(misc-redundant-expression)
   const bool is_default_rack = RACK_SIZE == DEFAULT_RACK_SIZE;
 
-  if (is_default_board && !is_default_rack) {
-    // Named tests still run, so a single test can be debugged at any rack
-    // size; the no-argument form runs the reduced rack-size-generic set.
-    if (argc == 1) {
-      run_all_rack_size();
-    } else {
-      for (int i = 1; i < argc; i++) {
-        run_test(argv[i]);
-      }
-    }
-  } else if (is_default_board) {
-    if (argc == 1) {
-      run_all();
-    } else {
-      for (int i = 1; i < argc; i++) {
-        run_test(argv[i]);
-      }
-    }
+  const TestEntry *suite = NULL;
+  if (is_default_board) {
+    suite = is_default_rack ? test_table : rack_size_test_table;
   } else if (BOARD_DIM == DEFAULT_SUPER_BOARD_DIM) {
-    // The super suite is the default; a parameterized on-demand test
-    // (a "<name>:<spec>" argument, e.g. patopeningsim:CSW24:<pat>:300)
-    // runs on this board instead, so the board-dependent tooling is
-    // available under the 21x21 build.
-    bool ran_on_demand = false;
-    for (int i = 1; i < argc; i++) {
-      if (strchr(argv[i], ':') != NULL) {
-        run_test(argv[i]);
-        ran_on_demand = true;
-      }
-    }
-    if (!ran_on_demand) {
-      if (argc > 1) {
-        log_warn("Ignoring test arguments when testing default super board "
-                 "dimensions of %d.",
-                 DEFAULT_SUPER_BOARD_DIM);
-      }
-      run_all_super();
-    }
+    suite = super_test_table;
   } else {
     log_fatal(
         "Testing with unsupported board dimension of %d. Only %d and %d are "
         "supported for testing.",
         BOARD_DIM, DEFAULT_BOARD_DIM, DEFAULT_SUPER_BOARD_DIM);
+  }
+
+  // Without arguments, the build's suite. Any test can be named in any build,
+  // though most of them expect the default board and rack sizes.
+  if (argc == 1) {
+    run_all(suite);
+  }
+  for (int arg_idx = 1; arg_idx < argc; arg_idx++) {
+    run_test(argv[arg_idx]);
   }
 
   caches_destroy();

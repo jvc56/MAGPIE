@@ -1,12 +1,23 @@
 name: ci
 # Pushes to main, and pull requests into main. A pull request stacked on
 # another branch runs once it targets main, when its branch is next pushed.
-# workflow_dispatch runs it on any branch by hand.
+#
+# What runs when:
+# - A draft pull request: only the jobs without `draft != true`, a few minutes
+#   of checks. ready_for_review runs the rest when it is marked ready, and a
+#   draft can't be merged.
+# - A pull request that is ready: everything but the tests kept for main, which
+#   are mostly slow repeats on a second platform: Wine, arm64 Windows, and those
+#   scripts/ci_tests.py names as only_main. A new test runs here.
+# - A push to main: everything.
+# - By hand, on any branch: everything, as before merging a change to threads,
+#   files or memory. `gh workflow run run-tests.yml --ref BRANCH`
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 # One run per pull request (or branch) at a time: a new push cancels the run
 # it replaces. On main every commit has a group of its own, so each one's run
@@ -15,6 +26,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
+  # For scripts/ci_tests.py: pull requests leave out the tests kept for main,
+  # and drafts also those that take long.
+  CI_TESTS_SCOPE: ${{ github.event_name != 'pull_request' && 'everything' || (github.event.pull_request.draft && 'draft' || 'pull-request') }}
   # The pinned Windows toolchain, for windows-build and windows-cross-compile,
   # with the SHA-256 of its release tarball (also the digest GitHub reports
   # for the asset). Keep in step with release-windows.yml and
@@ -48,41 +62,16 @@ jobs:
       - name: Check formatting
         run: python3 ./format.py
 
+      - name: Check that the test suites name existing tests
+        run: python3 scripts/ci_tests.py check
+
   # The Windows executables, for the test jobs, which wait for nothing else
-  # (windows-cross-compile's checks run beside this), and the tests' split
-  # into the shards those jobs run.
+  # (windows-cross-compile's checks run beside this).
   windows-build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    outputs:
-      peg_tests: ${{ steps.shards.outputs.peg }}
-      rest_tests: ${{ steps.shards.outputs.rest }}
     steps:
       - uses: actions/checkout@v3
-
-      # Two shards that take about the same time: peg, the tests named here
-      # (a quarter of the suite's time is peg's), and rest, every other test
-      # in test/test.c's test_table, so a new test lands in rest.
-      - name: Split the tests into two shards
-        id: shards
-        run: |
-          peg="peg contribute endgame config"
-          all=$(awk '/^static TestEntry test_table\[\] = \{/ {f = 1; next} f && /^\};/ {exit} f' test/test.c \
-            | sed -n 's/^ *{"\([a-z0-9_]*\)",.*/\1/p')
-          for test in $peg; do
-            if ! grep -qx "$test" <<<"$all"; then
-              echo "::error::test/test.c's test_table has no test $test"
-              exit 1
-            fi
-          done
-          rest=$(grep -vxF -f <(printf '%s\n' $peg) <<<"$all" | tr '\n' ' ')
-          if [ -z "$rest" ]; then
-            echo "::error::found no other tests in test/test.c's test_table"
-            exit 1
-          fi
-          echo "peg: $peg"
-          echo "rest: $rest"
-          echo "peg=$peg" >> "$GITHUB_OUTPUT"
-          echo "rest=$rest" >> "$GITHUB_OUTPUT"
 
       # The cache holds the tarball itself, keyed by its checksum, and is
       # saved only when the job succeeds, after the tarball was verified. It
@@ -108,10 +97,14 @@ jobs:
           mkdir -p ~/llvm-mingw
           tar xJf ~/llvm-mingw-download/$LLVM_MINGW.tar.xz -C ~/llvm-mingw
 
-      - name: Link magpie.exe and magpie_test.exe for x64 and arm64
+      # arm64's only where its tests run; windows-cross-compile compiles every
+      # file for it on pull requests too.
+      - name: Link magpie.exe and magpie_test.exe
+        env:
+          ARCHES: ${{ github.event_name == 'pull_request' && 'x86_64' || 'x86_64 aarch64' }}
         run: |
           export PATH="$HOME/llvm-mingw/$LLVM_MINGW/bin:$PATH"
-          for arch in x86_64 aarch64; do
+          for arch in $ARCHES; do
             march=nehalem
             if [ "$arch" = aarch64 ]; then march=armv8-a; fi
             make magpie magpie_test BUILD=portable_release PORTABLE_MARCH=$march CC=$arch-w64-mingw32-clang
@@ -127,6 +120,7 @@ jobs:
           retention-days: 7
 
       - name: Upload the arm64 executables
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: windows-aarch64
@@ -134,6 +128,7 @@ jobs:
           retention-days: 7
 
   windows-cross-compile:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
@@ -175,6 +170,7 @@ jobs:
   # the tarballs' 27 symlinks would not survive a restore there. Built once
   # per data version and cached across operating systems.
   windows-data:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
@@ -216,17 +212,14 @@ jobs:
           key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
           enableCrossOsArchive: true
 
-  # L3: the x64 test binary under Wine, which catches most runtime problems
-  # (text mode, paths, threads) on Linux. In windows-build's two shards.
+  # L3: the x64 test binary under Wine, where Windows builds are tried on Linux
+  # (make windows_wine_test). Not on pull requests, where real Windows runs the
+  # same executable.
   windows-wine-tests:
+    if: github.event_name != 'pull_request'
     needs: windows-build
-    name: windows-wine-tests (${{ matrix.shard }})
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [peg, rest]
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v3
 
@@ -304,25 +297,20 @@ jobs:
       - name: Run the tests under Wine
         env:
           WINEDEBUG: -all
-        run: wine bin/magpie_test.exe ${{ matrix.shard == 'peg' && needs.windows-build.outputs.peg_tests || needs.windows-build.outputs.rest_tests }}
+        run: python3 scripts/ci_tests.py run windows bin/magpie_test.exe --wrapper wine
 
-  # L4: the same executables on real Windows, x64 and arm64, each in
-  # windows-build's two shards.
+  # L4: the same executables on real Windows, x64 and, but for pull requests,
+  # arm64.
   windows-native-tests:
+    if: github.event.pull_request.draft != true
     needs: [windows-build, windows-data]
-    name: windows-native-tests (${{ matrix.arch }}, ${{ matrix.shard }})
+    name: windows-native-tests (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, aarch64]
-        shard: [peg, rest]
-        include:
-          - arch: x86_64
-            runner: windows-latest
-          - arch: aarch64
-            runner: windows-11-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["x86_64"]' || '["x86_64", "aarch64"]') }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'windows-11-arm' || 'windows-latest' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v3
 
@@ -346,12 +334,13 @@ jobs:
 
       - name: Run the tests on Windows
         shell: bash
-        run: ./bin/magpie_test.exe ${{ matrix.shard == 'peg' && needs.windows-build.outputs.peg_tests || needs.windows-build.outputs.rest_tests }}
+        run: python scripts/ci_tests.py run windows bin/magpie_test.exe
 
   # cppcheck's first pass, a share of the files per job (see
   # shard_cppcheck.py). A shard always passes unless it breaks: the cppcheck
   # job below reports the findings.
   cppcheck-shard:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -398,7 +387,7 @@ jobs:
   # shard checked, reports every file's findings, and runs the whole-program
   # checks, which only see the files in one run, and the _WIN32 pass.
   cppcheck:
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     needs: cppcheck-shard
     runs-on: ubuntu-latest
     steps:
@@ -447,6 +436,7 @@ jobs:
         run: ./cppcheck.sh
 
   clang-tidy:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
@@ -492,9 +482,7 @@ jobs:
         run: sudo locale-gen de_DE.UTF-8
 
       - name: Run no-PGO release tests
-        run: |
-          ./bin/magpie_test
-          ./bin/magpie_test pegpoll
+        run: python3 scripts/ci_tests.py run release bin/magpie_test
 
       - name: Build and run TUI unit tests
         run: make magpie_tui_test BUILD=no_pgo_release && ./bin/magpie_tui_test
@@ -508,36 +496,61 @@ jobs:
           sudo apt-get install -y clang libnotcurses-dev libfreetype-dev zlib1g-dev pkg-config
           make magpie_tui_app_test BUILD=no_pgo_release CC=clang TUI_LTO= && ./bin/magpie_tui_app_test
 
-  unit-tests-dev:
-    name: unit-tests-dev (${{ matrix.shard }})
+  # The tests with sanitizers, which one job builds and a few run.
+  sanitizer-build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: ap_default
-            tests: "ap_default"
-          - shard: ap_wmp
-            tests: "ap_wmp"
-          - shard: ap_rest
-            tests: "ap_rest"
-          - shard: sim
-            tests: "sim endgame klv"
-          - shard: eldar_v
-            tests: "eldar_v endgameinject"
-          - shard: analyze_sim
-            tests: "analyze_sim"
-          - shard: config
-            tests: "config movegen gameplay players string stablesort compat gzipreader datafetch alpha ld l leavemap kwg bag rack bitrack board layout layoutfiles cs move game vm shadow eq eqadj stats infer rv am"
-          - shard: rest
-            tests: "endgamepause browsergame embedding fileproxy historyreplay peg_embedding pegpoll wordmapapi hm math bai command cmdapi gcg words wordprune dictionaryword kwgmaker cgp rl ch cv cd wmp wmpmaker wmg winpct zobrist tt load contribute taskwatch builderhash pat patfile patlexicon patutility patfeatures pateval"
-          - shard: patwmp
-            tests: "patwmp"
-          - shard: simdet
-            tests: "simdetigp"
     steps:
       - uses: actions/checkout@v3
 
+      - name: Set up GCC
+        uses: egor-tensin/setup-gcc@v1
+        with:
+          version: latest
+          platform: x64
+
+      - name: Build the sanitizer test binary
+        run: make magpie_test BUILD=sanitize
+
+      - name: Check native batch conversion failures
+        run: |
+          make magpie_convert BUILD=sanitize
+          if ./bin/magpie_convert invalid_conversion CSW21; then
+            echo 'Invalid conversion unexpectedly succeeded'
+            exit 1
+          fi
+          if ./bin/magpie_convert; then
+            echo 'Missing conversion arguments unexpectedly succeeded'
+            exit 1
+          fi
+
+      # An artifact loses the file's permission to run.
+      - name: Pack the test binary
+        run: tar -cJf magpie_test.tar.xz -C bin magpie_test
+        env:
+          XZ_OPT: -1 -T0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sanitizer-tests
+          path: magpie_test.tar.xz
+          compression-level: 0
+          retention-days: 1
+
+  unit-tests-dev:
+    if: github.event.pull_request.draft != true
+    needs: sanitizer-build
+    name: unit-tests-dev (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2]' || '[1, 2, 3, 4]') }}
+    steps:
+      - uses: actions/checkout@v3
+
+      # For its sanitizers' libraries, which the test binary loads.
       - name: Set up GCC
         uses: egor-tensin/setup-gcc@v1
         with:
@@ -557,12 +570,36 @@ jobs:
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh && ./convert_lexica.sh
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: sanitizer-tests
+
+      - name: Unpack the test binary
+        run: mkdir -p bin && tar -xJf magpie_test.tar.xz -C bin
+
+      - name: Install locale for PEG JSON regression
+        run: sudo locale-gen de_DE.UTF-8
+
+      - name: Run dev tests
+        run: python3 scripts/ci_tests.py run sanitize bin/magpie_test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # magpie's own download of the data release, against the release's tarball.
+  data-fetch:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up GCC
+        uses: egor-tensin/setup-gcc@v1
+        with:
+          version: latest
+          platform: x64
+
       - name: Build no-PGO release binary for data fetch
-        if: matrix.shard == 'patwmp'
         run: make magpie BUILD=no_pgo_release
 
       - name: Fetch the data into an empty directory with data fetch
-        if: matrix.shard == 'patwmp'
         run: |
           mkdir -p fetch-test
           cd fetch-test
@@ -585,30 +622,8 @@ jobs:
           grep -q "building the wordmap for CSW21" first-use.txt
           test -s data/lexica/CSW21.wmp
 
-      - name: Build the sanitizer test binary
-        run: make magpie_test BUILD=sanitize
-
-      - name: Check native batch conversion failures
-        if: matrix.shard == 'rest'
-        run: |
-          make magpie_convert BUILD=sanitize
-          if ./bin/magpie_convert invalid_conversion CSW21; then
-            echo 'Invalid conversion unexpectedly succeeded'
-            exit 1
-          fi
-          if ./bin/magpie_convert; then
-            echo 'Missing conversion arguments unexpectedly succeeded'
-            exit 1
-          fi
-
-      - name: Install locale for PEG JSON regression
-        if: matrix.shard == 'rest'
-        run: sudo locale-gen de_DE.UTF-8
-
-      - name: Run dev tests
-        run: ./bin/magpie_test ${{ matrix.tests }}
-
   unit-tests-super:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
@@ -635,14 +650,13 @@ jobs:
       - name: Build and run super no-PGO release tests
         run: |
           make magpie_test BUILD=no_pgo_release BOARD_DIM=21
-          ./bin/magpie_test
-          ./bin/magpie_test endgamerack
+          python3 scripts/ci_tests.py run super bin/magpie_test
 
       - name: Build and run super sanitizer tests
         run: |
           make clean
           make magpie_test BUILD=sanitize BOARD_DIM=21
-          ./bin/magpie_test
+          python3 scripts/ci_tests.py run super-sanitize bin/magpie_test
 
   # RACK_SIZE is a compile-time parameter that CI otherwise never varies. 8 is
   # the largest supported value, and 6 the largest below the default; 2-5 build
@@ -650,6 +664,7 @@ jobs:
   # ./bin/magpie_test) to keep CI cheap. The no-argument test run is the reduced
   # rack-size-generic set.
   unit-tests-rack-size:
+    if: github.event.pull_request.draft != true
     name: unit-tests-rack-size (${{ matrix.rack_size }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -682,7 +697,7 @@ jobs:
       - name: Build and run no-PGO release tests
         run: |
           make magpie_test BUILD=no_pgo_release RACK_SIZE=${{ matrix.rack_size }}
-          ./bin/magpie_test
+          python3 scripts/ci_tests.py run rack-size bin/magpie_test
 
       # Once is enough: these take several times as long as the release tests.
       - name: Build and run sanitizer tests
@@ -690,11 +705,12 @@ jobs:
         run: |
           make clean
           make magpie_test BUILD=sanitize RACK_SIZE=${{ matrix.rack_size }}
-          ./bin/magpie_test
+          python3 scripts/ci_tests.py run rack-size-sanitize bin/magpie_test
 
   # The tests that are about the big build itself, in one short job. The rest of
   # the suite runs on a big build on demand: see test-big.yml.
   unit-tests-big:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -733,19 +749,20 @@ jobs:
       - name: Build and run big sanitizer tests
         run: |
           make magpie_test BIG=1 BUILD=sanitize
-          ./bin/magpie_test_big bigwmp bigbuild wordmapmovegen movegen gameplay
+          python3 scripts/ci_tests.py run sanitize bin/magpie_test_big --tests "bigwmp bigbuild wordmapmovegen movegen gameplay"
 
       # With the same wordmaps.
       - name: Build and run big 21x21 release tests
         run: |
           make magpie_test BIG=1 BUILD=no_pgo_release BOARD_DIM=21
-          ./bin/magpie_test_big21 bigwmp bigbuild wordmapmovegen
+          python3 scripts/ci_tests.py run super bin/magpie_test_big21 --tests "bigwmp bigbuild wordmapmovegen"
 
       - name: Remove the wordmaps
         if: always()
         run: rm -f data/lexica/*.bwmp
 
   wasm-tests:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -773,7 +790,9 @@ jobs:
       - name: Run WASM tests
         run: node ./bin/magpie_wasm_test.js endgame_wasm endgamepause tt zobrist embedding fileproxy historyreplay peg_embedding pegpoll wordmapapi
 
+  # A draft's has another name, so that nothing takes it for the whole CI's.
   ci-summary:
+    name: ${{ github.event.pull_request.draft && 'ci-summary (draft, quick checks only)' || 'ci-summary' }}
     if: always()
     needs:
       - lint-fast
@@ -785,45 +804,55 @@ jobs:
       - clang-tidy
       - unit-tests-no-pgo-release
       - unit-tests-dev
+      - data-fetch
       - unit-tests-super
       - unit-tests-rack-size
       - unit-tests-big
       - wasm-tests
     runs-on: ubuntu-latest
     steps:
+      # Every job above must have succeeded, but for those this run leaves
+      # out, which must have been skipped. Those are named here, so that a job
+      # skipped by mistake fails the run.
       - name: CI Results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          QUICK_JOBS: lint-fast unit-tests-no-pgo-release
+          MAIN_JOBS: windows-wine-tests
         run: |
-          echo "## CI Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Job | Result |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| lint-fast | \`${{ needs.lint-fast.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| windows-build | \`${{ needs.windows-build.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| windows-cross-compile | \`${{ needs.windows-cross-compile.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| windows-wine-tests | \`${{ needs.windows-wine-tests.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| windows-native-tests | \`${{ needs.windows-native-tests.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| cppcheck | \`${{ needs.cppcheck.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| clang-tidy | \`${{ needs.clang-tidy.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| unit-tests-no-pgo-release | \`${{ needs.unit-tests-no-pgo-release.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| unit-tests-dev | \`${{ needs.unit-tests-dev.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| unit-tests-super | \`${{ needs.unit-tests-super.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| unit-tests-rack-size | \`${{ needs.unit-tests-rack-size.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| unit-tests-big | \`${{ needs.unit-tests-big.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| wasm-tests | \`${{ needs.wasm-tests.result }}\` |" >> $GITHUB_STEP_SUMMARY
-
-      - name: Check for failures
-        if: |
-          needs.lint-fast.result != 'success' ||
-          needs.windows-build.result != 'success' ||
-          needs.windows-cross-compile.result != 'success' ||
-          needs.windows-wine-tests.result != 'success' ||
-          needs.windows-native-tests.result != 'success' ||
-          needs.cppcheck.result != 'success' ||
-          needs.clang-tidy.result != 'success' ||
-          needs.unit-tests-no-pgo-release.result != 'success' ||
-          needs.unit-tests-dev.result != 'success' ||
-          needs.unit-tests-super.result != 'success' ||
-          needs.unit-tests-rack-size.result != 'success' ||
-          needs.unit-tests-big.result != 'success' ||
-          needs.wasm-tests.result != 'success'
-        run: exit 1
+          {
+            echo "## CI Results"
+            echo ""
+            case "$CI_TESTS_SCOPE" in
+              draft)
+                echo "**This pull request is a draft, so only the quick checks ran.**"
+                echo "The rest run when it is marked ready for review."
+                ;;
+              pull-request)
+                echo "The tests under Wine and on arm64 Windows, and the slow tests"
+                echo "scripts/ci_tests.py names as only_main, run on main, or by hand:"
+                echo "\`gh workflow run run-tests.yml --ref BRANCH\`"
+                ;;
+            esac
+            echo ""
+            echo "| Job | Result |"
+            echo "|-----|--------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          if [ "$(jq length <<<"$NEEDS")" -lt 10 ]; then
+            echo "::error::found no results of the other jobs"
+            failed=1
+          fi
+          while read -r job result; do
+            expected=success
+            case "$CI_TESTS_SCOPE" in
+              draft) if [[ " $QUICK_JOBS " != *" $job "* ]]; then expected=skipped; fi ;;
+              pull-request) if [[ " $MAIN_JOBS " == *" $job "* ]]; then expected=skipped; fi ;;
+            esac
+            echo "| $job | \`$result\` |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$result" != "$expected" ]; then
+              echo "::error::$job: $result, not $expected"
+              failed=1
+            fi
+          done < <(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS")
+          exit "$failed"

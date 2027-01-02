@@ -2270,6 +2270,10 @@ static const char *const CHOOSE_CARRY_SETTINGS =
     "set -pcinfer true -pcsteer false -pcbelief false -pcplays 5 -pcplies 2 "
     "-isteerbag 1000";
 
+// Seconds enough for its inference before the sim, with sanitizers and beside
+// other tests.
+#define CHOOSE_CARRY_COMMAND "choose 12"
+
 // The choose command's play chooser lasts one play, but its inference of the
 // opponent's last play carries over from their earlier plays, as the infer
 // command's does, in the tables the config keeps. After 12 events of
@@ -2288,7 +2292,7 @@ static void test_choose_infer_carry(void) {
       game_event_get_player_index(game_history_get_event(game_history, 11));
   const InferenceCarry *tables = config_get_inference_carry_tables(config);
   assert(inference_carry_get_key(tables, josh_index) == 0);
-  load_and_exec_config_or_die(config, "choose 4");
+  load_and_exec_config_or_die(config, CHOOSE_CARRY_COMMAND);
   assert(config_get_chosen_move(config) != NULL);
   // The chooser left Josh's table up to date with LIDO.
   const uint64_t chosen_key = inference_carry_get_key(tables, josh_index);
@@ -2364,7 +2368,7 @@ static uint64_t choose_after_events(Config *config, const char *gcg,
   char *rack_command = get_formatted_string("rack %s", rack);
   load_and_exec_config_or_die(config, rack_command);
   free(rack_command);
-  load_and_exec_config_or_die(config, "choose 4");
+  load_and_exec_config_or_die(config, CHOOSE_CARRY_COMMAND);
   assert(config_get_chosen_move(config) != NULL);
   return inference_carry_get_plays_inferred(tables, opponent_index) -
          inferred_before;

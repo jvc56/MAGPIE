@@ -1929,7 +1929,9 @@ static void test_peg_bag_emptying_guarantee_only_moves(void) {
   args.game = game;
   args.thread_control = config_get_thread_control(config);
   args.num_threads = 4;
-  args.time_budget_seconds = 60.0;
+  // The solve uses up whatever it is given. Its first stage, which is all this
+  // needs, takes under a second.
+  args.time_budget_seconds = 10.0;
   args.only_moves = only_moves;
   args.n_only_moves = n_only;
 
@@ -2104,9 +2106,9 @@ static void test_peg_pegonly_empty_above_max_bag_cli(void) {
   load_and_exec_config_or_die(config, PEG_5BAG_CGP);
   assert(bag_get_letters(game_get_bag(config_get_game(config))) == 12);
 
-  // Accepting the bag is the point, not a complete solve: bound it as -tlim
-  // once did.
-  load_and_exec_config_or_die(config, "peg empty -pegtlim 60");
+  // Accepting the bag is the point, not a complete solve, which would use up
+  // any limit: the first stage takes under a second.
+  load_and_exec_config_or_die(config, "peg empty -pegtlim 10");
   const PegResult *result = config_get_peg_result(config);
   assert(result->last_completed_stage >= 0);
   assert(result->n_top_cands > 0);

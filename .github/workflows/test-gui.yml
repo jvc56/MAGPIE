@@ -6,12 +6,14 @@ name: Test GUI
 # on Linux, macOS and Windows (cross-built, as the releases are) and
 # against the web engine in Chromium and Firefox, and Playwright with axe-core on the built web app in Chromium and WebKit, at
 # desktop size and in phone profiles. Runs like test-wasm.yml: pushes to
-# main, pull requests into main, and by hand.
+# main, pull requests into main, and by hand. A draft pull request runs only
+# the desktop job, and the others when it is marked ready.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
@@ -93,6 +95,7 @@ jobs:
 
   # The contract suite against the native engine on macOS.
   macos:
+    if: github.event.pull_request.draft != true
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -141,6 +144,7 @@ jobs:
   # Windows runner, which reads the repository and the engine process's
   # path from MAGPIE_CONTRACT_REPO and MAGPIE_CONTRACT_ENGINE.
   windows-contract-build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -202,6 +206,7 @@ jobs:
   # release can't leave windows-contract without its copy: whichever runs
   # first builds and saves it, and the other finds it.
   windows-data:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -244,6 +249,7 @@ jobs:
           enableCrossOsArchive: true
 
   windows-contract:
+    if: github.event.pull_request.draft != true
     needs: [windows-contract-build, windows-data]
     runs-on: windows-latest
     timeout-minutes: 30
@@ -279,6 +285,7 @@ jobs:
           }
 
   web:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
