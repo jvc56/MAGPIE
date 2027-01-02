@@ -772,6 +772,48 @@ void test_backups(void) {
   config_destroy(config);
 }
 
+// The leave of a move is the rack that play_move leaves, for a blank thrown in
+// by an exchange too: it and a tile played through are the same letter, 0.
+static void test_leave_for_move(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
+  Game *game = config_game_create(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  const struct {
+    const char *rack;
+    const char *move;
+    const char *leave;
+  } cases[] = {
+      {"DEKNRTY", "8G KY", "DENRT"}, {"DEKNRT?", "8G Ky", "DENRT"},
+      {"DEKNRTY", "ex DKY", "ENRT"}, {"DEKNRT?", "ex DK", "ENRT?"},
+      {"DEKNRT?", "ex DK?", "ENRT"}, {"DEKNR??", "ex K?", "DENR?"},
+      {"DEKNR??", "ex DEKNR??", ""}, {"DEKNRT?", "pass", "DEKNRT?"},
+  };
+  Rack leave;
+  Rack expected_leave;
+  Rack leave_when_played;
+  rack_set_dist_size_and_reset(&leave, ld_get_size(ld));
+  rack_set_dist_size_and_reset(&expected_leave, ld_get_size(ld));
+  rack_set_dist_size_and_reset(&leave_when_played, ld_get_size(ld));
+  for (size_t case_idx = 0; case_idx < sizeof(cases) / sizeof(cases[0]);
+       case_idx++) {
+    game_reset(game);
+    rack_set_to_string(ld, player_get_rack(game_get_player(game, 0)),
+                       cases[case_idx].rack);
+    ValidatedMoves *vms = validated_moves_create_and_assert_status(
+        game, 0, cases[case_idx].move, false, false, ERROR_STATUS_SUCCESS);
+    const Move *move = validated_moves_get_move(vms, 0);
+    get_leave_for_move(move, game, &leave);
+    rack_set_to_string(ld, &expected_leave, cases[case_idx].leave);
+    assert(racks_are_equal(&leave, &expected_leave));
+    play_move(move, game, &leave_when_played);
+    assert(racks_are_equal(&leave_when_played, &expected_leave));
+    validated_moves_destroy(vms);
+  }
+  game_destroy(game);
+  config_destroy(config);
+}
+
 void test_leave_record(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
@@ -1345,6 +1387,7 @@ void test_gameplay(void) {
   test_set_random_rack_after_exchange();
   test_backups();
   test_leave_record();
+  test_leave_for_move();
   test_moves_are_similar();
   test_incremental_cross_set_undo();
   test_get_top_move_for_player_on_turn_respects_sort_type();

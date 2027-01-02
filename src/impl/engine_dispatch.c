@@ -577,7 +577,9 @@ static void write_move_value_parts(StringBuilder *sb, MoveValuer *valuer,
   const int length = move_get_tiles_length(move);
   for (int tile_idx = 0; tile_idx < length; tile_idx++) {
     const MachineLetter ml = move_get_tile(move, tile_idx);
-    if (ml == PLAYED_THROUGH_MARKER) {
+    // An exchange has no tile played through, and this letter is its blank.
+    if (ml == PLAYED_THROUGH_MARKER &&
+        move_get_type(move) != GAME_EVENT_EXCHANGE) {
       continue;
     }
     const MachineLetter taken = get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml;

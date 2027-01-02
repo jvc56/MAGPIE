@@ -97,7 +97,9 @@ void get_leave_for_move(const Move *move, const Game *game, Rack *leave) {
   int tiles_length = move_get_tiles_length(move);
   for (int idx = 0; idx < tiles_length; idx++) {
     MachineLetter letter = move_get_tile(move, idx);
-    if (letter == PLAYED_THROUGH_MARKER) {
+    // An exchange has no tile played through, and this letter is its blank.
+    if (letter == PLAYED_THROUGH_MARKER &&
+        move_get_type(move) != GAME_EVENT_EXCHANGE) {
       continue;
     }
     if (get_is_blanked(letter)) {
