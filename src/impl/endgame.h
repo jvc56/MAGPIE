@@ -5,6 +5,7 @@
 // MoveUndo and the lane masks require BOARD_DIM < 32.
 
 #include "../def/game_defs.h"
+#include "../def/wordsmog_defs.h"
 #include "../ent/endgame_results.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
@@ -379,8 +380,13 @@ void endgame_ctx_destroy(EndgameCtx *ctx);
 // always do, whatever RACK_SIZE is, but a RACK_SIZE of 8 leaves no room for an
 // alphabet of more than SMALL_MOVE_MAX_LETTER letters.
 bool endgame_supports_racks(const Game *game);
-// Pushes an error and solves nothing if the bag is not empty or the racks are
-// not supported.
+// Whether the solver knows the words of the game's variant. It searches a word
+// graph, which a big build's WordSmog games don't take their words from.
+static inline bool endgame_supports_variant(const Game *game) {
+  return !WORDSMOG_USES_WMP || game_get_variant(game) != GAME_VARIANT_WORDSMOG;
+}
+// Pushes an error and solves nothing if the bag is not empty, or the racks or
+// the game's variant are not supported.
 void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
                    EndgameResults *results, ErrorStack *error_stack);
 // Inject one additional ABDADA worker into an in-flight solve. Works against

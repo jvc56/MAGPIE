@@ -32,6 +32,7 @@
 #include "../def/static_eval_defs.h"
 #include "../def/thread_control_defs.h"
 #include "../def/validated_move_defs.h"
+#include "../def/wordsmog_defs.h"
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
 #include "../ent/bag.h"
@@ -409,6 +410,11 @@ struct Config {
   ParsedArg *pargs[NUMBER_OF_ARG_TOKENS];
   arg_token_t exec_parg_token;
   exec_mode_t exec_mode;
+#ifdef MAGPIE_BIG
+  // Whether a line has said that the WordSmog games being played leave the
+  // loaded PAT weights out.
+  bool told_wordsmog_without_pat;
+#endif
   int bingo_bonus;
   int challenge_bonus;
   gcg_scores_t gcg_scores;
@@ -8373,6 +8379,13 @@ void impl_leave_blend(const Config *config, ErrorStack *error_stack) {
               error_stack);
 }
 
+// Whether the games played leave out the players' PAT weights (see
+// game_leave_out_wordsmog_pat).
+static bool config_games_leave_out_pat(const Config *config) {
+  // cppcheck-suppress knownConditionTrueFalse
+  return WORDSMOG_USES_WMP && config->game_variant == GAME_VARIANT_WORDSMOG;
+}
+
 // PAT Gen
 
 void impl_pat_gen(Config *config, ErrorStack *error_stack) {
@@ -8392,6 +8405,15 @@ void impl_pat_gen(Config *config, ErrorStack *error_stack) {
         error_stack, ERROR_STATUS_PAT_GEN_UNSHARED_DATA,
         string_duplicate("cannot generate PAT weights with different "
                          "lexica for the players"));
+    return;
+  }
+
+  // cppcheck-suppress knownConditionTrueFalse
+  if (config_games_leave_out_pat(config)) {
+    error_stack_push(error_stack, ERROR_STATUS_PAT_GEN_UNSUPPORTED_VARIANT,
+                     string_duplicate("this build of MAGPIE plays wordsmog "
+                                      "without PAT, so it cannot generate "
+                                      "weights for it"));
     return;
   }
 
@@ -12485,6 +12507,12 @@ static void config_load_lexicon_dependent_data_internal(
 // they were fitted for.
 static void config_prepare_pat_weights(const Config *config,
                                        ErrorStack *error_stack) {
+  // Weights that games leave out are not worth an error. They are prepared when
+  // the variant changes.
+  // cppcheck-suppress knownConditionTrueFalse
+  if (config_games_leave_out_pat(config)) {
+    return;
+  }
   // The PAT's lexicon tables (hook flexibility, floater extension sets,
   // through tables) belong to the lexicon, so rebuild them from each
   // player's own KWG whenever data may have changed (cheap: one walk).
@@ -13050,6 +13078,70 @@ void config_load_game_variant(Config *config, const char *new_game_variant_str,
   }
 }
 
+// In a big build a player's WordSmog words come from its wordmap, or without
+// one from a lexicon of alphagrams, as they always do in the normal build. Any
+// other lexicon's word graph would give words in alphabetical order only, so
+// this pushes an error and returns false rather than let a player use one.
+static bool config_check_wordsmog_words(const Config *config,
+                                        ErrorStack *error_stack) {
+  if (!WORDSMOG_USES_WMP || config->game_variant != GAME_VARIANT_WORDSMOG) {
+    return true;
+  }
+  for (int player_index = 0; player_index < 2; player_index++) {
+    const char *lexicon = players_data_get_data_name(
+        config->players_data, PLAYERS_DATA_TYPE_KWG, player_index);
+    if (lexicon != NULL &&
+        !has_suffix(WORDSMOG_ALPHAGRAM_LEXICON_SUFFIX, lexicon) &&
+        players_data_get_wmp(config->players_data, player_index) == NULL) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_WORDSMOG_WITHOUT_WORDS,
+          get_formatted_string(
+              "wordsmog needs a wordmap to play %s, and player %d has none "
+              "loaded: use -wmp true, or a lexicon of alphagrams, such as "
+              "CSW21" WORDSMOG_ALPHAGRAM_LEXICON_SUFFIX,
+              lexicon, player_index + 1));
+      return false;
+    }
+  }
+  return true;
+}
+
+// Whether the command being loaded plays no game, so that it may run when the
+// players' WordSmog words are missing. convert may be making their wordmap, and
+// data fetching their lexicon.
+static bool config_command_plays_no_game(const Config *config) {
+  switch (config->exec_parg_token) {
+  case ARG_TOKEN_HELP:
+  case ARG_TOKEN_VERSION:
+  case ARG_TOKEN_BUILDERS:
+  case ARG_TOKEN_DATA:
+  case ARG_TOKEN_CONVERT:
+  case ARG_TOKEN_CREATE_DATA:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Says once that WordSmog games leave out the PAT weights that were asked for
+// or that came with the lexicon (see game_leave_out_wordsmog_pat).
+static void config_tell_wordsmog_without_pat(Config *config) {
+#ifdef MAGPIE_BIG
+  const bool leaves_out_pat =
+      config_games_leave_out_pat(config) &&
+      (players_data_get_pat(config->players_data, 0) != NULL ||
+       players_data_get_pat(config->players_data, 1) != NULL);
+  if (leaves_out_pat && !config->told_wordsmog_without_pat) {
+    thread_control_print(config->thread_control,
+                         "wordsmog is played without PAT, whose weights are "
+                         "of the classic game\n");
+  }
+  config->told_wordsmog_without_pat = leaves_out_pat;
+#else
+  (void)config;
+#endif
+}
+
 // Load GCG
 
 void config_load_game_history(Config *config, const GameHistory *game_history,
@@ -13070,7 +13162,17 @@ void config_load_game_history(Config *config, const GameHistory *game_history,
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+  const game_variant_t previous_variant = config->game_variant;
+  const bool left_out_pat = config_games_leave_out_pat(config);
   config->game_variant = game_variant;
+  if (!config_check_wordsmog_words(config, error_stack)) {
+    // Later commands would be refused too.
+    config->game_variant = previous_variant;
+    return;
+  }
+  if (left_out_pat) {
+    config_prepare_pat_weights(config, error_stack);
+  }
 
   // char *cfg_load_cmd = string_builder_dump(cfg_load_cmd_builder, NULL);
   // string_builder_destroy(cfg_load_cmd_builder);
@@ -19183,6 +19285,10 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+  if (!config_command_plays_no_game(config) &&
+      !config_check_wordsmog_words(config, error_stack)) {
+    return;
+  }
 
   // Update the game history
   update_game_history_with_config(config);
@@ -19291,6 +19397,7 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
 
   config_prepare_pat_weights(config, error_stack);
+  config_tell_wordsmog_without_pat(config);
 }
 
 // The settings that decide how a sim's rollouts search (-lamc*, -rlamc*,
@@ -22873,10 +22980,13 @@ static void config_try_settings(const Config *config, const char *settings,
 }
 
 // Applies `settings`, first trying them in a scratch config when
-// `try_first`, or adds a warning naming them and why they failed.
+// `try_first`, or adds a warning naming them and why they failed. A variant
+// that fails, as WordSmog does without a wordmap, is put back, or every later
+// setting and command would fail with it.
 static void config_apply_settings(Config *config, const char *settings,
                                   bool try_first, StringList *warnings) {
   ErrorStack *error_stack = error_stack_create();
+  const game_variant_t previous_variant = config->game_variant;
   if (try_first) {
     config_try_settings(config, settings, error_stack);
   }
@@ -22887,6 +22997,7 @@ static void config_apply_settings(Config *config, const char *settings,
     free(cmd);
   }
   if (!error_stack_is_empty(error_stack)) {
+    config->game_variant = previous_variant;
     // One line per warning: the errors, which are one per line, are joined.
     char *errors = error_stack_get_string_and_reset(error_stack);
     StringSplitter *error_lines = split_string_by_newline(errors, true);

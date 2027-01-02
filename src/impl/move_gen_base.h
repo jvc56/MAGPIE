@@ -29,6 +29,7 @@
 #include "../ent/static_eval.h"
 #include "../util/io_util.h"
 #include "wmp_move_gen.h"
+#include "wordsmog_blank_sets.h"
 #include <assert.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -369,6 +370,10 @@ typedef struct MoveGen {
   // subrack_cache_epoch + 1 here. A pool-shifted generation takes such an
   // entry while the epoch is the same, and recomputes its leave values.
   uint64_t pool_shift_subrack_epochs[MOVEGEN_SUBRACK_CACHE_SIZE];
+#ifdef MAGPIE_BIG
+  // What the blanks of a WordSmog play can stand for.
+  WordsmogBlankSets wordsmog_blank_sets;
+#endif
 } MoveGen;
 
 // Cache getter functions
@@ -972,5 +977,28 @@ static inline bool play_is_nonempty_and_nonduplicate(int tiles_played,
                                                      bool is_unique) {
   return (tiles_played > 1) || ((tiles_played == 1) && is_unique);
 }
+
+// With the bag empty, a WMP play is priced by the tiles it leaves and not by a
+// leave value: sets gen->leave to the rack without the anchor's subrack at
+// subrack_idx, and the leave value to 0.
+static inline __attribute__((always_inline)) void
+gen_set_empty_bag_leave(MoveGen *gen, const Anchor *anchor, int subrack_idx) {
+  WMPMoveGen *wgen = &gen->wmp_move_gen;
+  wgen->leave_value = 0;
+  for (int ml = 0; ml < ld_get_size(&gen->ld); ml++) {
+    const int leave_num_ml =
+        rack_get_letter(&gen->player_rack, ml) -
+        bit_rack_get_letter(
+            wmp_move_gen_get_nonplaythrough_subrack(wgen, subrack_idx), ml);
+    rack_set_letter(&gen->leave, ml, leave_num_ml);
+  }
+  rack_set_total_letters(&gen->leave,
+                         rack_get_total_letters(&gen->player_rack) -
+                             anchor->tiles_to_play);
+}
+
+// Records the WMP play of the tiles in gen->playthrough_marked at start_col of
+// the current lane, whose leave value is leave_value. Defined in move_gen.c.
+void record_wmp_play(MoveGen *gen, int start_col, Equity leave_value);
 
 #endif

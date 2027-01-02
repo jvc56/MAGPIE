@@ -62,7 +62,7 @@ jobs:
         if: matrix.part == 'sanitize'
         run: |
           make magpie_test BIG=1 BUILD=sanitize
-          python3 scripts/ci_tests.py run sanitize bin/magpie_test_big --tests "bigwmp bigbuild wordmapmovegen movegen gameplay sim infer"
+          python3 scripts/ci_tests.py run sanitize bin/magpie_test_big --tests "bigwmp bigbuild bigwordsmog bigwordsmogoracle wordmapmovegen movegen gameplay sim infer"
 
       # With the same wordmaps.
       - name: Build and run big 21x21 sanitizer tests
